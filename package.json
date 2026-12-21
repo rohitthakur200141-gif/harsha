@@ -1,0 +1,19 @@
+{
+  "name": "handpicked-by-harsha",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Handpicked by Harsha — gift shop storefront, API and owner dashboard on Next.js.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "next dev -p 5173",
+    "build": "next build",
+    "start": "next start -p 5173",
+    "test": "node --disable-warning=ExperimentalWarning scripts/test.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

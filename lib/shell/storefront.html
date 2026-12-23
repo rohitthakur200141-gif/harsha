@@ -115,9 +115,10 @@
 <!-- Drawers & overlays -->
 <div class="scrim" data-close></div>
 
-<aside class="drawer drawer-right" id="cart" aria-label="Shopping bag" aria-hidden="true">
-  <div class="drawer-head"><div><p class="eyebrow-sm">Your little collection</p><h2>A bag full of <em>lovely.</em></h2></div><button class="icon-btn" data-close aria-label="Close bag"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-  <div class="drawer-body" data-render="cart-drawer"></div>
+<aside class="drawer drawer-right bp-cart-drawer" id="cart" aria-label="Your cart" aria-hidden="true">
+  <div class="drawer-head bp-drawer-head"><h2>Your cart</h2><button class="icon-btn bp-close-btn" data-close aria-label="Close cart"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div class="drawer-body bp-drawer-body" data-render="cart-drawer"></div>
+  <div class="drawer-foot bp-drawer-foot" data-render="cart-footer" hidden></div>
 </aside>
 
 <aside class="drawer drawer-left" id="menu" aria-label="Menu" aria-hidden="true">
@@ -155,6 +156,6 @@
 
 <div class="toast" role="status" aria-live="polite"></div>
 
-<script src="/js/data.js?v=next1"></script>
+<script src="/js/data.js?v=next2"></script>
 <script src="/api/catalog.js"></script>
-<script src="/js/app.js?v=next1"></script>
+<script src="/js/app.js?v=next2"></script>

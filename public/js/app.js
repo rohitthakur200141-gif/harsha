@@ -140,13 +140,16 @@ function totals() {
 }
 
 /* ---------- cart & wishlist actions ---------- */
-function addToCart(id, qty = 1, opts = {}) {
-  const p = byId(id); if (!p) return;
-  if (API && p.stock !== undefined) { const inBag = state.cart.filter(l => l.id === id).reduce((n, l) => n + l.qty, 0); if (p.stock <= 0) { toast(`${p.name} is sold out right now`); return; } if (inBag + qty > p.stock) { toast(`Only ${p.stock} of ${p.name} left`); return; } }
+function addToCart(id, qty = 1, opts = {}, openDrawer = true) {
+  const p = byId(id); if (!p) return false;
+  if (API && p.stock !== undefined) { const inBag = state.cart.filter(l => l.id === id).reduce((n, l) => n + l.qty, 0); if (p.stock <= 0) { toast(`${p.name} is sold out right now`); return false; } if (inBag + qty > p.stock) { toast(`Only ${p.stock} of ${p.name} left`); return false; } }
   const key = id + (opts.wrap ? '|wrap' : '') + (opts.note ? '|' + opts.note.slice(0, 40) : '');
   const ex = state.cart.find(l => l.key === key);
   if (ex) ex.qty += qty; else state.cart.push({ key, id, qty, wrap: !!opts.wrap, note: opts.note || '' });
-  save(); refreshCart(); toast(`${p.name} added to your bag`, 'View bag', () => openPanel('cart'));
+  save(); refreshCart();
+  if (openDrawer) openPanel('cart');
+  else toast(`${p.name} added to your cart`);
+  return true;
 }
 function addBox(box) {
   state.cart.push({ key: 'box-' + Date.now(), type: 'box', qty: 1, ...box });
@@ -154,6 +157,13 @@ function addBox(box) {
 }
 function setQty(key, delta) {
   const l = state.cart.find(x => x.key === key); if (!l) return;
+  if (delta > 0 && API && l.id) {
+    const p = byId(l.id);
+    if (p && p.stock !== undefined) {
+      const inBag = state.cart.filter(x => x.id === l.id).reduce((n, x) => n + x.qty, 0);
+      if (inBag + delta > p.stock) { toast(`Only ${p.stock} of ${p.name} left`); return; }
+    }
+  }
   l.qty += delta; if (l.qty < 1) state.cart = state.cart.filter(x => x !== l);
   save(); refreshCart();
 }
@@ -218,18 +228,25 @@ const BADGE = { best: 'Bestseller', new: 'New in', limited: 'Few left' };
 
 function card(p) {
   const off = pctOff(p), wished = state.wish.includes(p.id);
-  return `<article class="card reveal">
+  const soldOut = p.stock !== undefined && p.stock <= 0;
+  return `<article class="card bp-card reveal">
     <a class="card-media" href="#/product/${p.id}" aria-label="${esc(p.name)}">
-      ${media(p, 'card-img')}${p.img ? `<span class="card-alt">${media(p, '', p.alt ? 'alt' : 'zoom')}</span>` : ''}${p.stock && p.stock <= 5 ? `<span class="low-stock">Only ${p.stock} left</span>` : ''}
+      ${media(p, 'card-img')}${p.img ? `<span class="card-alt">${media(p, '', p.alt ? 'alt' : 'zoom')}</span>` : ''}
+      ${soldOut ? `<span class="bp-badge bp-badge-sold">Sold out</span>` : off ? `<span class="bp-badge bp-badge-sale">Sale</span>` : ''}
+      ${!soldOut && p.stock && p.stock <= 5 ? `<span class="low-stock">Only ${p.stock} left</span>` : ''}
     </a>
     ${p.badge ? `<span class="badge badge-${p.badge}">${BADGE[p.badge]}</span>` : p.tag && !p.addon ? `<span class="badge">${esc(p.tag)}</span>` : ''}
-    <button class="heart${wished ? ' on' : ''}" data-wish="${p.id}" aria-pressed="${wished}" aria-label="Save ${esc(p.name)} to wishlist">${heartSvg}</button>
-    <button class="quick-add" data-add="${p.id}" aria-label="Add ${esc(p.name)} to bag"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-    <div class="card-body">
+    <button class="heart bp-heart${wished ? ' on' : ''}" data-wish="${p.id}" aria-pressed="${wished}" aria-label="Save ${esc(p.name)} to wishlist">${heartSvg}</button>
+    <div class="card-body bp-card-body">
       <p class="card-sub">${esc(p.sub)}</p>
       <h3><a href="#/product/${p.id}">${esc(p.name)}</a></h3>
-      <p class="price"><b>${fmt(p.price)}</b>${off ? ` <s>${fmt(p.mrp)}</s> <em>${off}% off</em>` : ''}</p>
-      <button class="quick-link" data-quick="${p.id}">Quick view</button>
+      <p class="price bp-price">${off ? `<s>${fmt(p.mrp)}</s> <b>${fmt(p.price)}</b>` : `<b>${fmt(p.price)}</b>`}</p>
+      <div class="bp-card-actions">
+        ${soldOut
+          ? `<button class="bp-card-btn" type="button" disabled>Sold out</button>`
+          : `<button class="bp-card-btn" type="button" data-add="${p.id}">Add to cart</button>`}
+        <button class="quick-link" type="button" data-quick="${p.id}">Quick view</button>
+      </div>
     </div>
   </article>`;
 }
@@ -701,8 +718,9 @@ function bindProduct(id) {
   form.note?.addEventListener('input', () => { $('[data-char]').textContent = form.note.value.length; });
   form.addEventListener('submit', e => {
     e.preventDefault();
-    addToCart(id, Math.max(1, +qty.value || 1), { wrap: form.wrap?.checked, note: form.note?.value.trim() });
-    if (e.submitter?.value === 'buy') location.hash = '#/checkout';
+    const isBuy = e.submitter?.value === 'buy';
+    const added = addToCart(id, Math.max(1, +qty.value || 1), { wrap: form.wrap?.checked, note: form.note?.value.trim() }, !isBuy);
+    if (isBuy && added) location.hash = '#/checkout';
   });
   const main = $('[data-zoomable]');
   main?.addEventListener('mousemove', e => {
@@ -811,46 +829,111 @@ function bindBuilder() {
 }
 
 /* =================== CART DRAWER =================== */
+const trashSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>';
+const giftSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="1"/><path d="M2 6h20v3H2zM12 6v15M12 6C10 2.5 6 3.5 7.5 6M12 6c2-3.5 6-2.5 4.5 0"/></svg>';
+const sparkleSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.1 6.2L20 11.3l-5.9 2.1L12 20l-2.1-6.6L4 11.3l5.9-2.1Z"/></svg>';
 function renderCartDrawer() {
   const el = $('[data-render="cart-drawer"]'); if (!el) return;
+  const foot = $('[data-render="cart-footer"]');
   const t = totals();
   if (!t.ls.length) {
-    el.innerHTML = `<div class="cart-empty"><span class="empty-heart">♡</span><h3>Your bag is waiting<br><em>for something lovely.</em></h3><a class="btn btn-sage" href="#/shop">Start shopping</a><a class="btn-line" href="#/build">Create a gift box</a></div>`;
+    el.innerHTML = `<div class="cart-empty bp-cart-empty"><h3>Your cart is empty</h3><p>Add something lovely to get started.</p><a class="bp-checkout-btn" href="#/shop" data-close>Continue shopping</a><a class="bp-empty-link" href="#/build" data-close>Create a custom gift box</a></div>`;
+    if (foot) { foot.hidden = true; foot.innerHTML = ''; }
     return;
   }
-  const shipLeft = Math.max(0, S.freeShippingAt - (t.subtotal - t.discount)), giftLeft = Math.max(0, S.freeGiftAt - t.subtotal);
+  const afterDisc = t.subtotal - t.discount;
+  const shipGoal = S.freeShippingAt || 799;
+  const giftGoal = S.freeGiftAt || 1499;
+  const topTier = Array.isArray(S.tiers) && S.tiers.length ? [...S.tiers].sort((a, b) => b.qty - a.qty)[0] : null;
+  const giftProd = byId(S.freeGiftId);
+  const shipDone = afterDisc >= shipGoal;
+  const giftDone = t.freeGift;
+  const tierDone = topTier ? t.giftCount >= topTier.qty : false;
+  const shipLeft = Math.max(0, shipGoal - afterDisc);
+  const giftLeft = Math.max(0, giftGoal - t.subtotal);
+  const tierLeft = topTier ? Math.max(0, topTier.qty - t.giftCount) : 0;
+
+  let rewardMsg = 'Yay! You have unlocked all your rewards! 🎉';
+  if (!shipDone) rewardMsg = `Add <b>${fmt(shipLeft)}</b> more to unlock <b>Free Shipping</b>!`;
+  else if (!giftDone) rewardMsg = `Add <b>${fmt(giftLeft)}</b> more to unlock your free <b>Surprise Gift</b>!`;
+  else if (topTier && !tierDone) rewardMsg = `Add <b>${tierLeft}</b> more gift${tierLeft > 1 ? 's' : ''} to unlock <b>${topTier.off}% off</b>!`;
+
+  // Progress bar aligned smoothly across 3 evenly spaced milestones (16.67%, 50%, 83.33%, 100%)
+  let fillPct = 0;
+  if (!shipDone) fillPct = Math.min(1, afterDisc / shipGoal) * 16.67;
+  else if (!giftDone) fillPct = 16.67 + Math.min(1, Math.max(0, (t.subtotal - shipGoal) / Math.max(1, giftGoal - shipGoal))) * 33.33;
+  else if (topTier && !tierDone) fillPct = 50 + Math.min(1, t.giftCount / topTier.qty) * 33.33;
+  else fillPct = 100;
+
   const addons = P.filter(p => p.addon && !state.cart.some(l => l.id === p.id));
+  const mrpSaved = Math.max(0, t.mrpTotal - t.subtotal + t.discount);
+
   el.innerHTML = `
-    <div class="progress-box">
-      <p>${shipLeft ? `You’re <b>${fmt(shipLeft)}</b> away from <b>free shipping</b>` : '✓ You’ve unlocked <b>free shipping</b>'}</p>
-      <div class="meter"><i style="width:${Math.min(100, (t.subtotal - t.discount) / S.freeShippingAt * 100)}%"></i></div>
-      <p>${giftLeft ? `Add <b>${fmt(giftLeft)}</b> more for a <b>free satin scrunchie set</b>` : '✓ A <b>free satin scrunchie set</b> is coming with your order'}</p>
-      <div class="meter gold"><i style="width:${Math.min(100, t.subtotal / S.freeGiftAt * 100)}%"></i></div>
-      ${t.nextTier ? `<p class="fine">Add ${t.nextTier.qty - t.giftCount} more gift${t.nextTier.qty - t.giftCount > 1 ? 's' : ''} to get ${t.nextTier.off}% off</p>` : ''}
-    </div>
-    <ul class="cart-lines">${t.ls.map(l => `<li>
-      <span class="cl-img">${l.p ? media(l.p) : `<span data-photo="arrives" data-w="200"></span>`}</span>
-      <div class="cl-info"><b>${esc(l.title)}</b>
-        ${l.type === 'box' ? `<small>${l.items.map(i => byId(i)?.name).filter(Boolean).join(', ')} · ${PACKS.find(p => p.id === l.pack)?.name}</small>` : ''}
-        ${l.wrap ? `<small>Gift wrapped (+${fmt(S.giftWrapFee)})</small>` : ''}${l.note ? `<small class="cl-note">Note: “${esc(l.note)}”</small>` : ''}
-        <div class="cl-row"><div class="qty sm"><button data-qty="${l.key}" data-d="-1" aria-label="Less">−</button><span>${l.qty}</span><button data-qty="${l.key}" data-d="1" aria-label="More">+</button></div><b>${fmt(l.unit * l.qty)}</b></div>
+    <div class="bp-rewards">
+      <p class="bp-rewards__title">A little more, a little lovelier ♡</p>
+      <p class="bp-rewards__msg">${rewardMsg}</p>
+      <div class="bp-rewards__track"><i class="bp-rewards__fill" style="width:${fillPct.toFixed(1)}%"></i></div>
+      <div class="bp-rewards__steps">
+        <div class="bp-step${shipDone ? ' is-done' : ''}">
+          <span class="bp-step__icon">${heartSvg}</span>
+          <b>${fmt(shipGoal)}</b>
+          <small>Free Shipping</small>
+        </div>
+        <div class="bp-step${giftDone ? ' is-done' : ''}">
+          <span class="bp-step__icon">${giftSvg}</span>
+          <b>${fmt(giftGoal)}</b>
+          <small>Free Gift${giftProd ? `<br>Worth ${fmt(giftProd.mrp || giftProd.price)}` : ''}</small>
+        </div>
+        ${topTier ? `<div class="bp-step${tierDone ? ' is-done' : ''}">
+          <span class="bp-step__icon">${sparkleSvg}</span>
+          <b>${topTier.qty} Gifts</b>
+          <small>${topTier.off}% Off<br>Auto-applied</small>
+        </div>` : ''}
       </div>
-      <button class="icon-btn cl-x" data-remove="${l.key}" aria-label="Remove ${esc(l.title)}"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    </li>`).join('')}
-    ${t.freeGift ? `<li class="free-line"><span class="cl-img">${media(byId(S.freeGiftId))}</span><div class="cl-info"><b>Satin Scrunchie & Bow Set</b><small>Free gift ♡</small></div><b class="free">FREE</b></li>` : ''}</ul>
-    ${addons.length ? `<div class="upsell"><p class="eyebrow-sm">Cute add-ons</p><div class="upsell-row">${addons.map(p => `<button class="upsell-item" data-add="${p.id}">${media(p)}<span>${esc(p.name)}<b>+ ${fmt(p.price)}</b></span></button>`).join('')}</div></div>` : ''}
-    <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">${state.coupon ? 'Change' : 'Apply'}</button></form>
-    ${t.couponMsg ? `<p class="fine warn">${t.couponMsg}</p>` : ''}
-    <div class="sum">
-      <p><span>Subtotal</span><b>${fmt(t.subtotal)}</b></p>
-      ${t.discount ? `<p class="save"><span>${esc(t.discountLabel)}</span><b>− ${fmt(t.discount)}</b></p>` : ''}
-      ${t.wrap ? `<p><span>Gift wrap</span><b>${fmt(t.wrap)}</b></p>` : ''}
-      <p><span>Shipping</span><b>${t.shipping ? fmt(t.shipping) : 'Free'}</b></p>
-      <p class="sum-total"><span>Total</span><b>${fmt(t.total)}</b></p>
-      ${t.mrpTotal - t.total > 0 ? `<p class="you-save">You save ${fmt(t.mrpTotal - t.subtotal + t.discount)} on this order ♡</p>` : ''}
     </div>
-    <a class="btn btn-sage full" href="#/checkout">Checkout · ${fmt(t.total)}</a>
-    <p class="fine center">Confirm on WhatsApp · UPI, card or cash on delivery</p>`;
+
+    <div class="bp-cart-cols"><span>PRODUCT</span><span>TOTAL</span></div>
+    <ul class="bp-cart-lines">${t.ls.map(l => `<li>
+      <${l.p ? `a href="#/product/${l.id}" data-close` : 'span'} class="bp-cl-img">${l.p ? media(l.p) : `<span data-photo="arrives" data-w="200"></span>`}</${l.p ? 'a' : 'span'}>
+      <div class="bp-cl-info">
+        <div class="bp-cl-head">
+          <${l.p ? `a href="#/product/${l.id}" data-close` : 'span'} class="bp-cl-title">${esc(l.title)}</${l.p ? 'a' : 'span'}>
+          <b class="bp-cl-total">${fmt(l.unit * l.qty)}</b>
+        </div>
+        <p class="bp-cl-unit">${fmt(l.unit)}</p>
+        ${l.type === 'box' ? `<small>${l.items.map(i => byId(i)?.name).filter(Boolean).join(', ')} · ${PACKS.find(p => p.id === l.pack)?.name}</small>` : ''}
+        ${l.wrap ? `<small>Gift wrap (+${fmt(S.giftWrapFee)})</small>` : ''}
+        ${l.note ? `<small class="cl-note">Note: “${esc(l.note)}”</small>` : ''}
+        <div class="bp-cl-actions">
+          <div class="bp-qty"><button type="button" data-qty="${l.key}" data-d="-1" aria-label="Decrease quantity">−</button><span>${l.qty}</span><button type="button" data-qty="${l.key}" data-d="1" aria-label="Increase quantity">+</button></div>
+          <button type="button" class="bp-trash" data-remove="${l.key}" aria-label="Remove ${esc(l.title)}">${trashSvg}</button>
+        </div>
+      </div>
+    </li>`).join('')}
+    ${t.freeGift && giftProd ? `<li class="bp-free-line"><span class="bp-cl-img">${media(giftProd)}</span><div class="bp-cl-info"><div class="bp-cl-head"><span class="bp-cl-title">${esc(giftProd.name)}</span><b class="bp-cl-free">FREE</b></div><small>Unlocked free gift ♡</small></div></li>` : ''}</ul>
+
+    ${addons.length ? `<div class="bp-upsell"><p class="bp-upsell__label">Add a little extra</p><div class="bp-upsell__row">${addons.map(p => `<button type="button" class="bp-upsell__item" data-add-inline="${p.id}">${media(p)}<span>${esc(p.name)}<b>+ ${fmt(p.price)}</b></span></button>`).join('')}</div></div>` : ''}
+
+    <details class="bp-coupon-details"${state.coupon || t.couponMsg ? ' open' : ''}>
+      <summary>Have a coupon code?<i>+</i></summary>
+      <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">${state.coupon ? 'Change' : 'Apply'}</button></form>
+      ${t.couponMsg ? `<p class="fine warn">${t.couponMsg}</p>` : ''}
+    </details>`;
+
+  if (foot) {
+    foot.hidden = false;
+    foot.innerHTML = `
+      ${(t.discount || t.wrap || t.shipping) ? `<div class="bp-sum-extra">
+        <p><span>Subtotal</span><b>${fmt(t.subtotal)}</b></p>
+        ${t.discount ? `<p class="save"><span>${esc(t.discountLabel)}</span><b>− ${fmt(t.discount)}</b></p>` : ''}
+        ${t.wrap ? `<p><span>Gift wrap</span><b>${fmt(t.wrap)}</b></p>` : ''}
+        ${t.shipping ? `<p><span>Shipping</span><b>${fmt(t.shipping)}</b></p>` : ''}
+      </div>` : ''}
+      <div class="bp-est-row"><span>Estimated total</span><b>${fmt(t.total)}</b></div>
+      ${mrpSaved > 0 ? `<p class="bp-save-pill">You save ${fmt(mrpSaved)} on this order ♡</p>` : ''}
+      <p class="bp-tax-note">Taxes included. Discounts and <a href="#/shipping" data-close>shipping</a> calculated at checkout.</p>
+      <a class="bp-checkout-btn" href="#/checkout" data-close>Check out</a>`;
+  }
   hydratePh(el);
 }
 
@@ -1250,10 +1333,28 @@ function renderMenu() {
 }
 function quickView(id) {
   const p = byId(id); if (!p) return;
-  $('[data-render="quick"]').innerHTML = `<button class="icon-btn modal-x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    <div class="quick-img">${media(p)}</div>
-    <div class="quick-info"><p class="eyebrow-sm">${esc(p.tag)}</p><h2>${esc(p.name)}</h2><p class="price"><b>${fmt(p.price)}</b>${pctOff(p) ? ` <s>${fmt(p.mrp)}</s> <em>${pctOff(p)}% off</em>` : ''}</p><p>${esc(p.desc)}</p>
-    <button class="btn btn-sage full" data-add="${p.id}" data-close>Add to bag</button><a class="text-link" href="#/product/${p.id}">See full details →</a></div>`;
+  const off = pctOff(p), wished = state.wish.includes(id), soldOut = p.stock !== undefined && p.stock <= 0;
+  $('[data-render="quick"]').innerHTML = `<button class="icon-btn modal-x bp-modal-x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <div class="quick-img bp-quick-img">${media(p)}</div>
+    <form class="quick-info bp-quick-info" data-form="quick-add" data-pid="${p.id}">
+      <p class="bp-quick-brand">${esc(S.name)}</p>
+      <h2>${esc(p.name)}</h2>
+      <p class="bp-quick-price">${off ? `<s>${fmt(p.mrp)}</s> ` : ''}<b>${fmt(p.price)}</b>${off ? ` <span class="bp-badge bp-badge-sale inline">Sale</span>` : ''}</p>
+      <p class="bp-quick-tax">Taxes included. <a href="#/shipping" data-close>Shipping</a> calculated at checkout.</p>
+      <label class="bp-quick-qty-label">Quantity
+        <div class="bp-qty lg"><button type="button" data-qv-q="-1" aria-label="Decrease quantity">−</button><input name="qty" value="1" inputmode="numeric" aria-label="Quantity"><button type="button" data-qv-q="1" aria-label="Increase quantity">+</button></div>
+      </label>
+      ${soldOut
+        ? `<button class="bp-card-btn full" type="button" disabled>Sold out</button>`
+        : `<button class="bp-card-btn full" type="submit">Add to cart</button>`}
+      ${!p.addon ? `<button class="bp-note-toggle" type="button" data-qv-note-toggle>💌 Add a Personalised Note &amp; Wrap (+${fmt(S.giftWrapFee)})</button>
+        <div class="bp-qv-note-box" hidden>
+          <label class="check inline"><input type="checkbox" name="wrap"><span>Add gift wrap (+${fmt(S.giftWrapFee)})</span></label>
+          <textarea name="note" maxlength="160" rows="2" placeholder="Write your heartfelt message (free)…"></textarea>
+        </div>` : ''}
+      <button class="bp-wish-btn${wished ? ' on' : ''}" type="button" data-wish="${p.id}" aria-pressed="${wished}">${heartSvg} <span>${wished ? 'Saved to wishlist' : 'Add to wishlist'}</span></button>
+      <a class="bp-quick-more" href="#/product/${p.id}" data-close>View full details →</a>
+    </form>`;
   openPanel('quick');
 }
 
@@ -1270,10 +1371,13 @@ function observeReveal() {
 document.addEventListener('click', e => {
   const t = e.target;
   const open = t.closest('[data-open]'); if (open) { e.preventDefault(); openPanel(open.dataset.open); if (open.dataset.open === 'menu') renderMenu(); return; }
-  const add = t.closest('[data-add]'); if (add) { e.preventDefault(); addToCart(add.dataset.add); }
+  const add = t.closest('[data-add]'); if (add) { e.preventDefault(); addToCart(add.dataset.add); return; }
+  const addInline = t.closest('[data-add-inline]'); if (addInline) { e.preventDefault(); addToCart(addInline.dataset.addInline, 1, {}, false); return; }
+  const qvq = t.closest('[data-qv-q]'); if (qvq) { const inp = qvq.closest('form')?.qty; if (inp) inp.value = Math.max(1, Math.min(20, (+inp.value || 1) + +qvq.dataset.qvQ)); return; }
+  const qvn = t.closest('[data-qv-note-toggle]'); if (qvn) { const box = qvn.nextElementSibling; if (box) { box.hidden = !box.hidden; if (!box.hidden) { const cb = box.querySelector('input[name="wrap"]'); if (cb && !cb.checked) cb.checked = true; box.querySelector('textarea')?.focus(); } } return; }
   const apply = t.closest('[data-apply]'); if (apply) applyCoupon(apply.dataset.apply);
   if (t.closest('[data-close]') || t.classList.contains('modal') || t.classList.contains('search-overlay')) { closeAll(); return; }
-  const wish = t.closest('[data-wish]'); if (wish) { e.preventDefault(); toggleWish(wish.dataset.wish); return; }
+  const wish = t.closest('[data-wish]'); if (wish) { e.preventDefault(); toggleWish(wish.dataset.wish); const span = wish.querySelector('span'); if (span && wish.classList.contains('bp-wish-btn')) span.textContent = wish.classList.contains('on') ? 'Saved to wishlist' : 'Add to wishlist'; return; }
   const quick = t.closest('[data-quick]'); if (quick) { quickView(quick.dataset.quick); return; }
   const cp = t.closest('[data-copy]'); if (cp) { copy(cp.dataset.copy); return; }
   const applyNow = t.closest('[data-apply-now]'); if (applyNow) { applyCoupon(applyNow.dataset.applyNow); return; }
@@ -1291,7 +1395,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-filters-close]')) { $('#filters').classList.remove('open'); document.body.classList.remove('locked'); return; }
   const un = t.closest('[data-unset]'); if (un) { const { q: qq } = route(); qq.delete(un.dataset.unset); location.hash = '#/shop' + (qq.toString() ? '?' + qq : ''); return; }
   const sg = t.closest('[data-suggest]'); if (sg) { $('#search-input').value = sg.dataset.suggest; renderSearch(sg.dataset.suggest); return; }
-  if (t.closest('[data-wish-all]')) { state.wish.forEach(id => addToCart(id)); return; }
+  if (t.closest('[data-wish-all]')) { let any = false; state.wish.forEach(id => { if (addToCart(id, 1, {}, false)) any = true; }); if (any) openPanel('cart'); return; }
   if (t.closest('[data-copy-order]')) { copy(state.lastOrder?.msg || ''); return; }
   if (t.closest('[data-logout]')) { signOut(); return; }
   const co = t.closest('[data-cz-open]'); if (co) { openCustomise(co.dataset.czOpen); return; }
@@ -1304,6 +1408,12 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => {
   const f = e.target, k = f.dataset.form;
   if (k === 'coupon') { e.preventDefault(); const code = f.code.value; if (!code.trim()) { state.coupon = ''; save(); refreshCart(); } else applyCoupon(code); }
+  if (k === 'quick-add') {
+    e.preventDefault();
+    const id = f.dataset.pid, qty = Math.max(1, Math.min(20, +f.qty?.value || 1));
+    addToCart(id, qty, { wrap: !!f.wrap?.checked, note: f.note?.value.trim() || '' }, true);
+    return;
+  }
   if (k === 'forgot') { e.preventDefault(); sendForgot(f); return; }
   if (k === 'reset') { e.preventDefault(); sendReset(f); return; }
   if (k === 'login') {

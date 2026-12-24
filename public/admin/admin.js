@@ -1533,7 +1533,11 @@
         }).join('')}
       </div>
       <input type="search" id="secProdSearch" placeholder="Search products by name, category or SKU to add…" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:8px;" />
-      <div class="checklist" id="secProdChecklist"></div>` : '';
+      <div class="checklist" id="secProdChecklist"></div>
+      <div class="pagination" id="secProdPagination">
+        <span id="secProdPageInfo"></span>
+        <div class="page-btns" id="secProdPageBtns"></div>
+      </div>` : '';
 
     body.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:12px 14px;background:var(--cream-2);border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;gap:10px;">
@@ -1651,17 +1655,23 @@
 
     // Wire product picker
     if (meta.productPicker) {
+      let secProdPage = 1;
+      const SEC_PROD_PER_PAGE = 10;
       const renderChecklist = () => {
         const q = (body.querySelector('#secProdSearch')?.value || '').toLowerCase().trim();
         const box = body.querySelector('#secProdChecklist');
         const activeProds = allProducts.filter(p => p.active && (!q || `${p.name} ${p.sku || ''} ${p.cat || ''}`.toLowerCase().includes(q)));
-        box.innerHTML = activeProds.length ? activeProds.map(p => `
+        const total = activeProds.length;
+        const pages = Math.max(1, Math.ceil(total / SEC_PROD_PER_PAGE));
+        if (secProdPage > pages) secProdPage = pages;
+        const slice = activeProds.slice((secProdPage - 1) * SEC_PROD_PER_PAGE, secProdPage * SEC_PROD_PER_PAGE);
+        box.innerHTML = slice.length ? slice.map(p => `
           <label class="check-row">
             <input type="checkbox" value="${esc(p.id)}" ${selectedSet.has(p.id) ? 'checked' : ''} />
             <img class="thumb" src="${esc(resolveImg(p.image || p.thumb || p.img))}" style="width:32px;height:38px;" />
             <span style="flex:1;"><strong>${esc(p.name)}</strong> <small style="color:var(--muted);">${esc(p.cat || '')}</small></span>
             <span>${fmtMoney(p.price)}</span>
-          </label>`).join('') : '<div style="padding:8px;color:var(--muted);font-size:12.5px;">No matching products.</div>';
+          </label>`).join('') : '<div style="padding:14px;text-align:center;color:var(--muted);font-size:13px;">No matching products found.</div>';
         box.querySelectorAll('input[type="checkbox"]').forEach(cb => {
           cb.onchange = () => {
             syncDraftFromDom(body, meta);
@@ -1676,8 +1686,18 @@
             drawSectionEditor();
           };
         });
+        const pageInfo = body.querySelector('#secProdPageInfo');
+        const pBtns = body.querySelector('#secProdPageBtns');
+        if (pageInfo) pageInfo.textContent = `Showing ${slice.length} of ${total} products (Page ${secProdPage} of ${pages})`;
+        if (pBtns) {
+          pBtns.innerHTML = `
+            <button type="button" class="btn btn-sm" ${secProdPage <= 1 ? 'disabled' : ''} id="prevSecProdPage">Prev</button>
+            <button type="button" class="btn btn-sm" ${secProdPage >= pages ? 'disabled' : ''} id="nextSecProdPage">Next</button>`;
+          if (secProdPage > 1) pBtns.querySelector('#prevSecProdPage').onclick = () => { secProdPage--; renderChecklist(); };
+          if (secProdPage < pages) pBtns.querySelector('#nextSecProdPage').onclick = () => { secProdPage++; renderChecklist(); };
+        }
       };
-      body.querySelector('#secProdSearch').oninput = renderChecklist;
+      body.querySelector('#secProdSearch').oninput = () => { secProdPage = 1; renderChecklist(); };
       const clearBtn = body.querySelector('#secProdClearBtn');
       if (clearBtn) clearBtn.onclick = () => { syncDraftFromDom(body, meta); data.productIds = []; drawSectionEditor(); };
       body.querySelectorAll('[data-rem-prod]').forEach(btn => {

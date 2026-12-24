@@ -3,6 +3,25 @@
 'use strict';
 
 const S = window.STORE, P = window.PRODUCTS;
+/* Apply CMS Category photo & name changes everywhere across the storefront */
+(function syncCategoriesFromCms() {
+  const cmsItems = window.SITE_SECTIONS?.categories?.items;
+  if (Array.isArray(cmsItems) && cmsItems.length) {
+    window.CATEGORIES = cmsItems
+      .filter(c => c && (c.id || c.name))
+      .map(c => ({ id: String(c.id || c.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), name: String(c.name || c.id), line: String(c.line || ''), img: String(c.img || ''), link: c.link || '' }));
+  }
+})();
+/* Apply CMS Video overrides across the storefront */
+(function syncVideosFromCms() {
+  const cmsVideos = window.SITE_SECTIONS?.videos?.items;
+  if (cmsVideos && typeof cmsVideos === 'object') {
+    window.VIDEOS = window.VIDEOS || {};
+    for (const [k, v] of Object.entries(cmsVideos)) {
+      if (v && v.src) window.VIDEOS[k] = { ...(window.VIDEOS[k] || {}), ...v };
+    }
+  }
+})();
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const byId = id => P.find(p => p.id === id);
@@ -74,7 +93,7 @@ function photo(id, alt = '', { w = 600, ratio = 1, crop = 'entropy', cls = '', e
   return `<img class="${cls}" src="${U(id, w, h, crop)}"${set} alt="${esc(alt)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="${w}" height="${h}" onload="this.classList.add('loaded')" onerror="this.style.visibility='hidden'">`;
 }
 const bgStyle = (id, w = 900, crop = 'entropy') => `--img:url('${U(id, w, Math.round(w * 1.1), crop)}');--bs:cover;--bp:50% 40%`;
-const video = (v, cls = '') => `<video class="${cls}" data-src="${v.src}" muted loop playsinline preload="none" aria-hidden="true" disablepictureinpicture></video>`;
+const video = (v, cls = '') => v && v.src ? `<video class="${cls}" data-src="${esc(v.src)}" muted loop playsinline preload="none" aria-hidden="true" disablepictureinpicture></video>` : '';
 let vio;
 function observeVideos() {
   vio?.disconnect();
@@ -152,7 +171,8 @@ function addToCart(id, qty = 1, opts = {}, openDrawer = true) {
   return true;
 }
 function addBox(box) {
-  state.cart.push({ key: 'box-' + Date.now(), type: 'box', qty: 1, ...box });
+  const qty = Math.max(1, Math.min(20, parseInt(box.qty, 10) || 1));
+  state.cart.push({ key: 'box-' + Date.now(), type: 'box', ...box, qty });
   save(); refreshCart(); openPanel('cart');
 }
 function setQty(key, delta) {
@@ -240,6 +260,7 @@ function card(p) {
     <div class="card-body bp-card-body">
       <p class="card-sub">${esc(p.sub)}</p>
       <h3><a href="#/product/${p.id}">${esc(p.name)}</a></h3>
+      ${p.cat === 'hampers' ? `<p class="card-giftcard">Free gift card included</p>` : ''}
       <p class="price bp-price">${off ? `<s>${fmt(p.mrp)}</s> <b>${fmt(p.price)}</b>` : `<b>${fmt(p.price)}</b>`}</p>
       <div class="bp-card-actions">
         ${soldOut
@@ -268,6 +289,7 @@ function route() {
 const ROUTES = {
   '/': viewHome, '/shop': viewShop, '/build': viewBuild, '/wishlist': viewWishlist, '/checkout': viewCheckout,
   '/order': viewOrder, '/account': viewAccount, '/about': viewAbout, '/corporate': viewCorporate, '/faq': viewFaq, '/contact': viewContact,
+  '/bio': viewBio, '/links': viewBio,
   '/shipping': () => viewPolicy('shipping'), '/returns': () => viewPolicy('returns'), '/privacy': () => viewPolicy('privacy'), '/terms': () => viewPolicy('terms'), '/reset': q => viewReset(q)
 };
 function render() {
@@ -282,6 +304,7 @@ let lastPath = '';
 function afterRender(path, q) {
   hydratePh(); hydrateWa(); updateCounts(); observeReveal(); observeVideos();
   document.body.classList.toggle('on-pdp', path.startsWith('/product/'));
+  document.body.classList.toggle('on-bio', path === '/bio' || path === '/links');
   $$('.main-nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === location.hash));
   if (path !== lastPath || !q.toString()) window.scrollTo({ top: 0, behavior: 'instant' });
   lastPath = path;
@@ -297,14 +320,32 @@ function afterRender(path, q) {
 }
 
 /* =================== CUSTOMISE A HAMPER FOR… =================== */
+const richText = s => esc(s).replace(/&lt;em&gt;/gi, '<em>').replace(/&lt;\/em&gt;/gi, '</em>').replace(/&lt;br\s*\/?&gt;/gi, '<br>');
+function cmsMedia(src, w = 480, crop = '') {
+  if (!src) return '';
+  if (/^(https?:\/\/|\/|assets\/)/.test(src)) {
+    const url = /^assets\//.test(src) ? '/' + src : src;
+    return `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">`;
+  }
+  return `<span data-photo="${esc(src)}" data-w="${w}"${crop ? ` data-crop="${esc(crop)}"` : ''}></span>`;
+}
 function customiseSection() {
-  const tiles = (window.CUSTOMISE || []).map((c, i) => `<button type="button" class="cz-card reveal" data-cz-open="${c.id}" style="--i:${i}" aria-haspopup="dialog"><span class="cz-tab">Hamper for</span>
-      <span class="cz-pic"><span data-photo="${c.img}" data-w="420" data-crop="faces"></span><i class="cz-shine" aria-hidden="true"></i></span>
-      <span class="cz-cap"><b>${c.name}</b><span class="cz-line">${c.line}</span><small>${c.options.length} ways to customise <em aria-hidden="true">→</em></small></span></button>`).join('');
+  const sb = SEC('gift_builder');
+  const customItems = Array.isArray(sb.items) && sb.items.length ? sb.items : null;
+  const tiles = customItems
+    ? customItems.map((c, i) => {
+        const href = c.href || `#/build${c.for ? `?for=${encodeURIComponent(c.for)}${c.occ ? '&occ=' + encodeURIComponent(c.occ) : ''}&as=${encodeURIComponent(c.name || '')}` : ''}`;
+        return `<a class="cz-card reveal" href="${esc(href)}" style="--i:${i}"><span class="cz-tab">Hamper for</span>
+          <span class="cz-pic">${c.img ? cmsMedia(c.img, 420, 'faces') : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.box}</svg></span>`}<i class="cz-shine" aria-hidden="true"></i></span>
+          <span class="cz-cap"><b>${esc(c.name || 'Custom box')}</b><span class="cz-line">${esc(c.line || '')}</span><small>Customise now <em aria-hidden="true">→</em></small></span></a>`;
+      }).join('')
+    : (window.CUSTOMISE || []).map((c, i) => `<button type="button" class="cz-card reveal" data-cz-open="${c.id}" style="--i:${i}" aria-haspopup="dialog"><span class="cz-tab">Hamper for</span>
+        <span class="cz-pic"><span data-photo="${c.img}" data-w="420" data-crop="faces"></span><i class="cz-shine" aria-hidden="true"></i></span>
+        <span class="cz-cap"><b>${c.name}</b><span class="cz-line">${c.line}</span><small>${c.options.length} ways to customise <em aria-hidden="true">→</em></small></span></button>`).join('');
   return `<section class="section customise" id="customise">
-    ${head('Build your own hamper', 'Customise a hamper <em>for them.</em>', 'Pick who it’s for — then choose their favourites, the box and a little note. We wrap it all by hand.')}
+    ${head(esc(sb.eyebrow || 'Build your own hamper'), richText(sb.headline || 'Customise a hamper <em>for them.</em>'), esc(sb.subtitle || 'Pick who it’s for — then choose their favourites, the box and a little note. We wrap it all by hand.'))}
     <div class="cz-grid">${tiles}</div>
-    <div class="center cz-more"><a class="btn-line" href="#/build">Start from scratch →</a></div>
+    <div class="center cz-more"><a class="btn-line" href="${esc(sb.ctaLink || '#/build')}">${esc(sb.ctaLabel || 'Start from scratch →')}</a></div>
   </section>`;
 }
 function czHref(o) { return o.href || `#/build?for=${o.for}${o.occ ? '&occ=' + o.occ : ''}&as=${encodeURIComponent(o.name)}`; }
@@ -336,9 +377,9 @@ function reelCard(r) {
     ${r.caption || p ? `<div class="reel-cap">${r.caption ? `<b>${esc(r.caption)}</b>` : ''}${p ? `<a class="text-link" href="#/product/${p.id}">Shop this · ${fmt(p.price)} →</a>` : ''}</div>` : ''}</div>`;
 }
 function loveSection() {
-  const rv = RV(), reels = window.REELS || [], ig = S.instagram || '';
+  const rv = RV(), reels = window.REELS || [], ig = S.instagram || '', sr = SEC('reviews_reels');
   return `<section class="section love" id="reviews">
-    ${head('Little notes of love', `Loved by <em>our people.</em>`, rv.count ? `${starRow(rv.average, 'big')} <b class="rv-avg">${rv.average.toFixed(1)}</b> from ${rv.count} happy ${rv.count === 1 ? 'review' : 'reviews'}` : 'Every gift goes out with a little love — here’s what comes back.')}
+    ${head(esc(sr.eyebrow || 'Little notes of love'), richText(sr.headline || 'Loved by <em>our people.</em>'), rv.count ? `${starRow(rv.average, 'big')} <b class="rv-avg">${rv.average.toFixed(1)}</b> from ${rv.count} happy ${rv.count === 1 ? 'review' : 'reviews'}` : esc(sr.subtitle || 'Every gift goes out with a little love — here’s what comes back.'))}
     ${rv.list.length ? scroller(rv.list.map(reviewCard).join(''), 'sc-reviews', 'rv-scroller') : `<div class="rv-empty reveal"><span>♡</span><p>Be the first to tell us how your gift made someone smile.</p></div>`}
     <div class="center rv-actions"><button class="btn btn-sage" data-review-open>Write a review</button></div>
     ${reels.length ? `<div class="reels-head reveal"><h3>Straight from <em>our Instagram</em></h3>${ig ? `<a class="text-link" href="${esc(ig)}" target="_blank" rel="noopener">Follow us on Instagram →</a>` : ''}</div>
@@ -390,33 +431,88 @@ const SEC = k => (window.SITE_SECTIONS && window.SITE_SECTIONS[k]) || {};
 function viewHome() {
   const sAnn = SEC('announcement_bar'), sHero = SEC('hero'), sJourney = SEC('journey'),
     sCat = SEC('categories'), sBuild = SEC('gift_builder'), sEdit = SEC('private_edit'),
-    sHamp = SEC('curated_hampers'), sRev = SEC('reviews_reels');
+    sHamp = SEC('curated_hampers'), sOffer = SEC('offer_split'), sWed = SEC('wedding'),
+    sRev = SEC('reviews_reels'), sJewel = SEC('jewellery_edit'), sStory = SEC('story'),
+    sCorp = SEC('corporate_band'), sTrust = SEC('trust'), sFaq = SEC('faq'), sClose = SEC('closing');
   const annHtml = (sAnn.enabled !== false && sAnn.text && !sessionStorage.getItem('hbh_ann_closed'))
     ? `<div id="hbh-ann-bar" style="background:#36382e;color:#fffdf8;text-align:center;padding:8px 36px;font-size:12.5px;position:relative;letter-spacing:.03em;">
         <a href="${esc(sAnn.link || '#/shop')}" style="color:inherit;text-decoration:none;">${esc(sAnn.text)}${sAnn.code ? ` <span style="background:#b39760;color:#fff;padding:2px 7px;border-radius:4px;font-weight:600;margin-left:6px;">${esc(sAnn.code)}</span>` : ''}</a>
         <button type="button" onclick="sessionStorage.setItem('hbh_ann_closed','1');this.parentElement.remove()" aria-label="Dismiss" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:0;color:#fffdf8;font-size:15px;cursor:pointer;">✕</button>
       </div>` : '';
-  const best = P.filter(p => !p.addon && p.badge === 'best');
   const pickedHero = Array.isArray(sHero.productIds) && sHero.productIds.length
     ? sHero.productIds.map(byId).filter(p => p && p.img)
     : [];
   const gallery = pickedHero.length
     ? pickedHero
     : ['pearl-promise-box', 'amber-bloom', 'heart-charm', 'cognac-handbag', 'olive-teddy', 'petal-lip-trio', 'jewellery-symphony', 'amber-candle', 'pearl-drops'].map(byId).filter(p => p && p.img);
-  // fill the hero ring up to 21 mirrors only when admin hasn't picked custom hero products
   if (!pickedHero.length) {
     for (const p of P) { if (gallery.length >= 21) break; if (!p.addon && p.img && !gallery.includes(p) && gallery.filter(g => g.cat === p.cat).length < 4) gallery.push(p); }
     for (const p of P) { if (gallery.length >= 21) break; if (!p.addon && p.img && !gallery.includes(p)) gallery.push(p); }
   }
-  const sale = [...P].filter(p => !p.addon).sort((a, b) => pctOff(b) - pctOff(a));
-  const hampers = P.filter(p => p.cat === 'hampers');
-  const jewels = P.filter(p => ['jewellery', 'perfume', 'bags', 'cosmetics', 'accessories', 'soft-toys'].includes(p.cat) || p.id === 'pearl-amber-box');
+  const pickedSale = Array.isArray(sEdit.productIds) && sEdit.productIds.length ? sEdit.productIds.map(byId).filter(Boolean) : [];
+  const sale = pickedSale.length ? pickedSale : [...P].filter(p => !p.addon).sort((a, b) => pctOff(b) - pctOff(a));
+  const pickedHampers = Array.isArray(sHamp.productIds) && sHamp.productIds.length ? sHamp.productIds.map(byId).filter(Boolean) : [];
+  const hampers = pickedHampers.length ? pickedHampers : P.filter(p => p.cat === 'hampers');
+  const pickedJewels = Array.isArray(sJewel.productIds) && sJewel.productIds.length ? sJewel.productIds.map(byId).filter(Boolean) : [];
+  const jewels = pickedJewels.length ? pickedJewels : P.filter(p => ['jewellery', 'perfume', 'bags', 'cosmetics', 'accessories', 'soft-toys'].includes(p.cat) || p.id === 'pearl-amber-box');
+
+  const journeySvgs = [
+    '<svg viewBox="0 0 48 48"><g class="j-bag"><path d="M12 18h24l-2 22H14z"/><path d="M19 18v-3a5 5 0 0 1 10 0v3"/><path class="j-check" d="M19 29l4 4 7-8"/></g></svg>',
+    '<svg viewBox="0 0 48 48"><path d="M11 25h26v15H11z"/><path d="M24 25v15"/><g class="j-lid"><path d="M9 19h30v6H9z"/><path d="M24 19v6"/><path d="M24 19c-3-6-10-6-7-1 2 2 5 1 7 1zM24 19c3-6 10-6 7-1-2 2-5 1-7 1z"/></g></svg>',
+    '<svg viewBox="0 0 48 48"><g class="j-van"><path d="M8 15h20v18H8z"/><path d="M28 21h7l5 6v6H28z"/><circle cx="15" cy="35" r="3"/><circle cx="34" cy="35" r="3"/></g><g class="j-speed"><path d="M2 20h4M0 25h5M2 30h3"/></g></svg>',
+    '<svg viewBox="0 0 48 48"><path d="M10 24L24 13l14 11v16H10z"/><path d="M21 40v-8h6v8"/><path class="j-heart" d="M24 11c-1.6-2.6-5.6-1.6-5.2 1.3.3 2.2 3 3.7 5.2 5.4 2.2-1.7 4.9-3.2 5.2-5.4.4-2.9-3.6-3.9-5.2-1.3z"/></svg>',
+  ];
+  const jSteps = Array.isArray(sJourney.steps) && sJourney.steps.length ? sJourney.steps : [
+    { title: 'You place an order', subtitle: 'A few happy taps' },
+    { title: 'We create your box', subtitle: 'Ivory box & satin' },
+    { title: 'Dispatched', subtitle: 'Within 48 hours' },
+    { title: 'Delivered with love', subtitle: 'Right to their door' },
+  ];
+  const catItems = Array.isArray(sCat.items) && sCat.items.length
+    ? sCat.items
+    : window.CATEGORIES.map(c => ({ ...c, link: `#/shop?cat=${c.id}` }));
+  const liveTierCards = [...(Array.isArray(S.tiers) ? S.tiers : [])]
+    .sort((a, b) => a.qty - b.qty)
+    .slice(0, 2)
+    .map((t, i) => ({ num: `${t.off}%`, title: `Buy any ${t.qty}`, subtitle: t.label || `Get ${t.off}% off, applied in your bag`, link: '#/shop', dark: i === 1 ? 'true' : 'false' }));
+  if (Number.isFinite(S.freeGiftAt) && S.freeGiftAt > 0) {
+    liveTierCards.push({ num: '♡', title: `Free gift above ${fmt(S.freeGiftAt)}`, subtitle: 'A satin scrunchie set, on us', link: '#/shop?cat=accessories', dark: 'false' });
+  }
+  const offerItems = Array.isArray(sOffer.items) && sOffer.items.length
+    ? sOffer.items
+    : (liveTierCards.length ? liveTierCards : [
+        { num: '5%', title: 'Buy any 2', subtitle: 'Get 5% off, applied in your bag', link: '#/shop', dark: 'false' },
+        { num: '10%', title: 'Buy any 3', subtitle: 'Get 10% off — mix and match anything', link: '#/shop', dark: 'true' },
+        { num: '♡', title: 'Free gift above ₹1,499', subtitle: 'A satin scrunchie set, on us', link: '#/shop?cat=accessories', dark: 'false' },
+      ]);
+  const wedItems = Array.isArray(sWed.items) && sWed.items.length
+    ? sWed.items
+    : window.WEDDING.map(w => ({ ...w, link: `#/shop?for=${w.id}` }));
+  const corpPoints = Array.isArray(sCorp.points) ? sCorp.points : [
+    { big: '10+', text: 'gifts and up, custom quotes' },
+    { big: 'Logo', text: 'cards & branded ribbon' },
+    { big: 'Pan-India', text: 'delivery to every address' },
+  ];
+  const trustItems = Array.isArray(sTrust.items) ? sTrust.items : [
+    { title: 'Handpicked', subtitle: 'Every piece chosen by Harsha' },
+    { title: 'Packed by hand', subtitle: 'Ribbon, tissue & a little note' },
+    { title: 'Ships in 48 hrs', subtitle: 'Ready-to-gift items' },
+    { title: 'Easy ordering', subtitle: 'Confirm on WhatsApp · COD & UPI' },
+  ];
+  const faqItems = Array.isArray(sFaq.items) && sFaq.items.length
+    ? sFaq.items.map(x => [x.q, x.a])
+    : window.FAQS.slice(0, 5);
+
   return `${annHtml}
   ${sHero.enabled === false ? '' : `<section class="hero3d revolve-sec">
     <div class="h3-head">
       <p class="eyebrow">${esc(sHero.eyebrow || 'Good things come around')}</p>
-      <h1>${esc(sHero.headline || 'Meet your next favourite.')}</h1>
+      <h1>${richText(sHero.headline || 'Meet your next favourite.')}</h1>
       <p class="sec-sub">${esc(sHero.subtitle || 'A little lovely, always coming around. Tap to discover.')}</p>
+      <div class="h3-ctas h3-ctas-top">
+        <a class="btn btn-sage" href="${esc(sHero.ctaLink || '#/shop')}">${esc(sHero.ctaLabel || 'Discover the collection')}</a>
+        <a class="btn-line" href="${esc(sHero.cta2Link || '#/build')}">${esc(sHero.cta2Label || 'Create a gift box')}</a>
+      </div>
     </div>
     <div class="revolve" aria-roledescription="carousel" aria-label="Featured pieces">
       <svg class="h3-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="h3-satin" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b713f"/><stop offset=".32" stop-color="#e6cf9c"/><stop offset=".52" stop-color="#fff4da"/><stop offset=".78" stop-color="#c9a96a"/><stop offset="1" stop-color="#8b713f"/></linearGradient></defs></svg>
@@ -426,89 +522,85 @@ function viewHome() {
       <div class="revolve-stage">${gallery.map((p, i) => `<a class="rev-item" data-i="${i}" href="#/product/${p.id}"><span class="rev-frame"><span class="rev-img">${media(p, '', 'img', { w: 700, eager: i < 3, sizes: '(max-width:640px) 50vw, 340px' })}</span><i class="rev-shine" aria-hidden="true"></i><span class="rev-tag"><span class="rev-tag-in"><small>${(window.CATEGORIES.find(c => c.id === p.cat) || {}).name || 'Gift'}</small><b>${esc(p.name)}</b><em>${fmt(p.price)}</em></span></span></span></a>`).join('')}</div>
       <button class="scroll-btn next" data-rev="1" aria-label="Next">${arrowR}</button>
     </div>
-    <div class="h3-ctas"><a class="btn btn-sage" href="${esc(sHero.ctaLink || '#/shop')}">${esc(sHero.ctaLabel || 'Discover the collection')}</a><a class="btn-line" href="${esc(sHero.cta2Link || '#/build')}">${esc(sHero.cta2Label || 'Create a gift box')}</a><button class="h3-pause" data-rev-pause>Pause autoplay</button></div>
+    <div class="h3-pause-row"><button class="h3-pause" data-rev-pause>Pause autoplay</button></div>
   </section>`}
 
+  ${sJourney.enabled === false || !jSteps.length ? '' : `<div class="journey" aria-label="How your gift reaches them"><p class="j-eyebrow">${esc(sJourney.eyebrow || 'How your gift travels')}</p><div class="j-track"><span class="j-line"><i class="j-fill"></i><i class="j-gift">🎁</i></span><ol class="j-steps">${jSteps.map((st, i) => `<li class="j-step" style="--i:${i}"><span class="j-ico">${journeySvgs[i % journeySvgs.length]}</span><b>${esc(st.title || '')}</b><small>${esc(st.subtitle || '')}</small></li>`).join('')}</ol></div></div>`}
 
-  ${sJourney.enabled === false ? '' : `<div class="journey" aria-label="How your gift reaches them"><p class="j-eyebrow">${esc(sJourney.eyebrow || 'How your gift travels')}</p><div class="j-track"><span class="j-line"><i class="j-fill"></i><i class="j-gift">🎁</i></span><ol class="j-steps"><li class="j-step" style="--i:0"><span class="j-ico"><svg viewBox="0 0 48 48"><g class="j-bag"><path d="M12 18h24l-2 22H14z"/><path d="M19 18v-3a5 5 0 0 1 10 0v3"/><path class="j-check" d="M19 29l4 4 7-8"/></g></svg></span><b>You place an order</b><small>A few happy taps</small></li><li class="j-step" style="--i:1"><span class="j-ico"><svg viewBox="0 0 48 48"><path d="M11 25h26v15H11z"/><path d="M24 25v15"/><g class="j-lid"><path d="M9 19h30v6H9z"/><path d="M24 19v6"/><path d="M24 19c-3-6-10-6-7-1 2 2 5 1 7 1zM24 19c3-6 10-6 7-1-2 2-5 1-7 1z"/></g></svg></span><b>We create your box</b><small>Ivory box & satin</small></li><li class="j-step" style="--i:2"><span class="j-ico"><svg viewBox="0 0 48 48"><g class="j-van"><path d="M8 15h20v18H8z"/><path d="M28 21h7l5 6v6H28z"/><circle cx="15" cy="35" r="3"/><circle cx="34" cy="35" r="3"/></g><g class="j-speed"><path d="M2 20h4M0 25h5M2 30h3"/></g></svg></span><b>Dispatched</b><small>Within 48 hours</small></li><li class="j-step" style="--i:3"><span class="j-ico"><svg viewBox="0 0 48 48"><path d="M10 24L24 13l14 11v16H10z"/><path d="M21 40v-8h6v8"/><path class="j-heart" d="M24 11c-1.6-2.6-5.6-1.6-5.2 1.3.3 2.2 3 3.7 5.2 5.4 2.2-1.7 4.9-3.2 5.2-5.4.4-2.9-3.6-3.9-5.2-1.3z"/></svg></span><b>Delivered with love</b><small>Right to their door</small></li></ol></div></div>`}
-
-  ${sCat.enabled === false ? '' : `<section class="section cat-row-sec">
-    <div class="cat-row">${window.CATEGORIES.map(c => `<a class="cat-dot reveal" href="#/shop?cat=${c.id}"><span class="cat-medal">${c.img ? `<span data-photo="${c.img}" data-w="300"></span>` : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.card}</svg></span>`}<i class="cat-gloss"></i></span><b>${c.name}</b></a>`).join('')}</div>
+  ${sCat.enabled === false || !catItems.length ? '' : `<section class="section cat-row-sec">
+    <div class="cat-row">${catItems.map(c => `<a class="cat-dot reveal" href="${esc(c.link || `#/shop?cat=${c.id}`)}"><span class="cat-medal">${c.img ? cmsMedia(c.img, 300) : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.card}</svg></span>`}<i class="cat-gloss"></i></span><b>${esc(c.name || '')}</b></a>`).join('')}</div>
   </section>`}
 
   ${sBuild.enabled === false ? '' : customiseSection()}
 
-  ${sEdit.enabled === false ? '' : `<section class="section sale-sec">
+  ${sEdit.enabled === false || !sale.length ? '' : `<section class="section sale-sec">
     <div class="sale-head reveal">
-      <div><p class="eyebrow">${esc(sEdit.eyebrow || 'The private edit')}</p><h2>${esc(sEdit.headline || 'Exquisite pieces, privately priced.')}</h2></div>
+      <div><p class="eyebrow">${esc(sEdit.eyebrow || 'The private edit')}</p><h2>${richText(sEdit.headline || 'Exquisite pieces, privately priced.')}</h2></div>
       <div class="countdown" aria-label="Sale ends at midnight"><small>Ends in</small><span data-cd="h">00</span>:<span data-cd="m">00</span>:<span data-cd="s">00</span></div>
       <a class="text-link" href="${esc(sEdit.ctaLink || '#/shop?sort=discount')}">${esc(sEdit.ctaLabel || 'View the edit →')}</a>
     </div>
     ${scroller(sale.map(card).join(''), 'sc-sale')}
   </section>`}
 
-  ${sHamp.enabled === false ? '' : `<section class="section tint" id="curated">
-    ${head(sHamp.eyebrow || 'Thoughtfully chosen. Beautifully together.', sHamp.headline || 'A whole box of <em>happiness.</em>', sHamp.subtitle || 'Find their little favourites, all wrapped up in one lovely gesture.', `<a class="text-link" href="${esc(sHamp.ctaLink || '#/shop?cat=hampers')}">${esc(sHamp.ctaLabel || 'All hampers →')}</a>`)}
+  ${sHamp.enabled === false || !hampers.length ? '' : `<section class="section tint" id="curated">
+    ${head(esc(sHamp.eyebrow || 'Thoughtfully chosen. Beautifully together.'), richText(sHamp.headline || 'A whole box of <em>happiness.</em>'), esc(sHamp.subtitle || 'Find their little favourites, all wrapped up in one lovely gesture.'), `<a class="text-link" href="${esc(sHamp.ctaLink || '#/shop?cat=hampers')}">${esc(sHamp.ctaLabel || 'All hampers →')}</a>`)}
     ${scroller(hampers.map(card).join(''), 'sc-hampers', 'wide-cards')}
   </section>`}
 
-  <section class="m-hide section offer-split">
-    <a class="offer-tile reveal" href="#/shop"><span class="offer-num">5%</span><span><b>Buy any 2</b><small>Get 5% off, applied in your bag</small></span></a>
-    <a class="offer-tile dark reveal" href="#/shop"><span class="offer-num">10%</span><span><b>Buy any 3</b><small>Get 10% off — mix and match anything</small></span></a>
-    <a class="offer-tile reveal" href="#/shop?cat=accessories"><span class="offer-num">♡</span><span><b>Free gift above ₹1,499</b><small>A satin scrunchie set, on us</small></span></a>
-  </section>
+  ${sOffer.enabled === false || !offerItems.length ? '' : `<section class="m-hide section offer-split">
+    ${offerItems.map(o => `<a class="offer-tile${String(o.dark) === 'true' ? ' dark' : ''} reveal" href="${esc(o.link || '#/shop')}"><span class="offer-num">${esc(o.num || '')}</span><span><b>${esc(o.title || '')}</b><small>${esc(o.subtitle || '')}</small></span></a>`).join('')}
+  </section>`}
 
-  <section class="section wedding" id="wedding">
-    <div class="wed-banner reveal">${video(window.VIDEOS.couple)}<div><p class="eyebrow">For the yes. For the I do. For the forever.</p><h2>Love, in all its <em>lovely forms.</em></h2><p>The wedding collection — for the bride, the groom and her bridesmaids.</p></div></div>
-    <div class="bridal-row">${window.WEDDING.map(w => `<a class="bridal-card reveal" href="#/shop?for=${w.id}"><span class="bridal-pic"><span data-photo="${w.img}" data-w="480" data-crop="faces"></span></span><span class="bridal-cap"><small>${w.line}</small><b>${w.name}</b><i>Shop now</i></span></a>`).join('')}</div>
-  </section>
+  ${sWed.enabled === false ? '' : `<section class="section wedding" id="wedding">
+    <div class="wed-banner reveal">${video(window.VIDEOS.couple)}<div><p class="eyebrow">${esc(sWed.eyebrow || 'For the yes. For the I do. For the forever.')}</p><h2>${richText(sWed.headline || 'Love, in all its <em>lovely forms.</em>')}</h2><p>${esc(sWed.subtitle || 'The wedding collection — for the bride, the groom and her bridesmaids.')}</p></div></div>
+    ${wedItems.length ? `<div class="bridal-row">${wedItems.map(w => `<a class="bridal-card reveal" href="${esc(w.link || `#/shop?for=${w.id}`)}"><span class="bridal-pic">${w.img ? cmsMedia(w.img, 480, 'faces') : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.ring || ICONS.box}</svg></span>`}</span><span class="bridal-cap"><small>${esc(w.line || '')}</small><b>${esc(w.name || '')}</b><i>Shop now</i></span></a>`).join('')}</div>` : ''}
+  </section>`}
 
   ${sRev.enabled === false ? '' : loveSection()}
 
-  <section class="section tint" id="shop">
-    ${head('The jewellery edit', 'Little treasures.<br><em>Lasting impressions.</em>', 'Let a little sparkle do the talking.', '<a class="text-link" href="#/shop">Meet the gift atelier →</a>')}
-    <div class="chip-row reveal" data-filter-home>${['all', 'jewellery', 'perfume', 'bags', 'hampers', 'cosmetics', 'accessories', 'soft-toys'].map((c, i) => `<button class="chip${i ? '' : ' on'}" data-homecat="${c}">${c === 'all' ? 'All' : window.CATEGORIES.find(x => x.id === c).name}</button>`).join('')}</div>
+  ${sJewel.enabled === false ? '' : `<section class="section tint" id="shop">
+    ${head(esc(sJewel.eyebrow || 'The jewellery edit'), richText(sJewel.headline || 'Little treasures.<br><em>Lasting impressions.</em>'), esc(sJewel.subtitle || 'Let a little sparkle do the talking.'), `<a class="text-link" href="${esc(sJewel.ctaLink || '#/shop')}">${esc(sJewel.ctaLabel || 'Meet the gift atelier →')}</a>`)}
+    <div class="chip-row reveal" data-filter-home>${['all', ...window.CATEGORIES.filter(x => x.id !== 'add-ons' && x.id !== 'build').map(x => x.id)].map((c, i) => `<button class="chip${i ? '' : ' on'}" data-homecat="${esc(c)}">${c === 'all' ? 'All' : esc(window.CATEGORIES.find(x => x.id === c)?.name || c)}</button>`).join('')}</div>
     <div class="grid" id="home-grid">${jewels.slice(0, 8).map(card).join('')}</div>
-  </section>
+  </section>`}
 
-  <section class="m-hide story" id="story">
-    <div class="story-art reveal"><span data-photo="story1" data-w="700"></span><span class="story-vid">${video(window.VIDEOS.ring)}</span></div>
+  ${sStory.enabled === false ? '' : `<section class="m-hide story" id="story">
+    <div class="story-art reveal">${sStory.image ? cmsMedia(sStory.image, 700) : `<span data-photo="story1" data-w="700"></span>`}<span class="story-vid">${video(window.VIDEOS.ring)}</span></div>
     <div class="story-copy reveal">
-      <p class="eyebrow">The heart behind the handpicked</p>
-      <h2>Beautiful things.<br><em>Even better feelings.</em></h2>
-      <p>Handpicked by Harsha is a little world of thoughtful finds. Jewellery takes centre stage, with fragrances, bags and charming extras to make every gift feel personal.</p>
-      <p>Whether it’s a tiny thank-you or a whole box of celebration, the idea is simple: your choice, your budget, and a thoughtful finishing touch.</p>
-      <p class="signature">With love, Harsha ♡</p>
-      <a class="text-link" href="#/about">Read our story →</a>
+      <p class="eyebrow">${esc(sStory.eyebrow || 'The heart behind the handpicked')}</p>
+      <h2>${richText(sStory.headline || 'Beautiful things.<br><em>Even better feelings.</em>')}</h2>
+      <p>${esc(sStory.body1 || 'Handpicked by Harsha is a little world of thoughtful finds. Jewellery takes centre stage, with fragrances, bags and charming extras to make every gift feel personal.')}</p>
+      <p>${esc(sStory.body2 || 'Whether it’s a tiny thank-you or a whole box of celebration, the idea is simple: your choice, your budget, and a thoughtful finishing touch.')}</p>
+      <p class="signature">${esc(sStory.signature || 'With love, Harsha ♡')}</p>
+      <a class="text-link" href="${esc(sStory.ctaLink || '#/about')}">${esc(sStory.ctaLabel || 'Read our story →')}</a>
     </div>
-  </section>
+  </section>`}
 
-  <section class="m-hide section corporate-band">
+  ${sCorp.enabled === false ? '' : `<section class="m-hide section corporate-band">
     <div class="reveal">
-      <p class="eyebrow">A thoughtful gesture, multiplied.</p>
-      <h2>Small details.<br><em>Big appreciation.</em></h2>
-      <p>Welcome a team. Thank a client. Celebrate a milestone. Create a coordinated collection of gifts with a personal touch in every box.</p>
-      <a class="btn btn-light" href="#/corporate">Plan gifts for a group</a>
+      <p class="eyebrow">${esc(sCorp.eyebrow || 'A thoughtful gesture, multiplied.')}</p>
+      <h2>${richText(sCorp.headline || 'Small details.<br><em>Big appreciation.</em>')}</h2>
+      <p>${esc(sCorp.subtitle || 'Welcome a team. Thank a client. Celebrate a milestone. Create a coordinated collection of gifts with a personal touch in every box.')}</p>
+      <a class="btn btn-light" href="${esc(sCorp.ctaLink || '#/corporate')}">${esc(sCorp.ctaLabel || 'Plan gifts for a group')}</a>
     </div>
-    <ul class="corp-points reveal"><li><b>10+</b>gifts and up, custom quotes</li><li><b>Logo</b>cards & branded ribbon</li><li><b>Pan-India</b>delivery to every address</li></ul>
-  </section>
+    ${corpPoints.length ? `<ul class="corp-points reveal">${corpPoints.map(pt => `<li><b>${esc(pt.big || '')}</b>${esc(pt.text || '')}</li>`).join('')}</ul>` : ''}
+  </section>`}
 
-  <section class="m-hide section trust">
-    ${[['Handpicked', 'Every piece chosen by Harsha'], ['Packed by hand', 'Ribbon, tissue & a little note'], ['Ships in 48 hrs', 'Ready-to-gift items'], ['Easy ordering', 'Confirm on WhatsApp · COD & UPI']].map(([a, b]) => `<div class="trust-item reveal"><i>✧</i><b>${a}</b><small>${b}</small></div>`).join('')}
-  </section>
+  ${sTrust.enabled === false || !trustItems.length ? '' : `<section class="m-hide section trust">
+    ${trustItems.map(t => `<div class="trust-item reveal"><i>✧</i><b>${esc(t.title || '')}</b><small>${esc(t.subtitle || '')}</small></div>`).join('')}
+  </section>`}
 
+  ${sFaq.enabled === false || !faqItems.length ? '' : `<section class="m-hide section faq-sec" id="faq">
+    ${head(esc(sFaq.eyebrow || 'A few little details'), richText(sFaq.headline || 'Wondering about <em>something?</em>'), esc(sFaq.subtitle || 'Thoughtful gifting starts with a conversation.'))}
+    ${faqList(faqItems)}
+    <div class="center"><a class="text-link" href="${esc(sFaq.ctaLink || '#/faq')}">${esc(sFaq.ctaLabel || 'All questions →')}</a></div>
+  </section>`}
 
-  <section class="m-hide section faq-sec" id="faq">
-    ${head('A few little details', 'Wondering about <em>something?</em>', 'Thoughtful gifting starts with a conversation.')}
-    ${faqList(window.FAQS.slice(0, 5))}
-    <div class="center"><a class="text-link" href="#/faq">All questions →</a></div>
-  </section>
-
-  <section class="closing">
+  ${sClose.enabled === false ? '' : `<section class="closing">
     ${video(window.VIDEOS.ribbons, 'closing-bg')}
-    <p class="reveal">Because the best gifts<br><em>feel like a little love.</em></p>
-    <a class="btn btn-light reveal" href="#/build">Let’s make something lovely</a>
-  </section>`;
+    <p class="reveal">${richText(sClose.headline || 'Because the best gifts<br><em>feel like a little love.</em>')}</p>
+    <a class="btn btn-light reveal" href="${esc(sClose.ctaLink || '#/build')}">${esc(sClose.ctaLabel || 'Let’s make something lovely')}</a>
+  </section>`}`;
 }
 function faqList(list) {
   return `<div class="faq">${list.map(([q, a]) => `<details class="reveal"><summary>${q}<i>+</i></summary><p>${a}</p></details>`).join('')}</div>`;
@@ -593,6 +685,7 @@ function shopTitle(q) {
   return ['Meet the gift atelier', 'Shop all gifts'];
 }
 function viewShop(q) {
+  if (q.get('cat') === 'build') { location.hash = '#/build'; return viewBuild(new URLSearchParams()); }
   const list = filterProducts(q);
   const [eb, title] = shopTitle(q);
   const opt = (name, items, label) => `<fieldset><legend>${label}</legend>${items.map(([v, t]) => `<label class="check"><input type="radio" name="${name}" value="${v}"${(q.get(name) || '') === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
@@ -606,7 +699,7 @@ function viewShop(q) {
     <aside class="filters" id="filters">
       <div class="filters-head"><b>Filter</b><button class="icon-btn filters-close" data-filters-close aria-label="Close filters"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
       <form data-form="filters">
-        ${opt('cat', [['', 'All categories'], ...window.CATEGORIES.map(c => [c.id, c.name])], 'Category')}
+        ${opt('cat', [['', 'All categories'], ...window.CATEGORIES.filter(c => c.id !== 'build').map(c => [c.id, c.name])], 'Category')}
         ${opt('for', [['', 'Anyone'], ['her', 'For her'], ['him', 'For him'], ...window.RECIPIENTS.slice(0, 8).map(r => [r.id, r.name]), ['bride', 'Bride'], ['groom', 'Groom'], ['couple', 'Couple'], ['kids', 'Kids']], 'Who it’s for')}
         ${opt('occ', [['', 'Any occasion'], ...window.OCCASIONS.map(o => [o.id, o.name])], 'Occasion')}
         ${opt('budget', [['', 'Any budget'], ...window.BUDGETS.map(b => [b.id, b.name])], 'Budget')}
@@ -681,8 +774,9 @@ function viewProduct(id) {
         <p class="pdp-desc">${esc(p.desc)}</p>
         ${p.includes ? `<div class="includes"><p class="eyebrow-sm">What’s inside</p><ul>${p.includes.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
         <form class="buy" data-form="buy">
+          ${p.cat === 'hampers' ? `<div class="hamper-giftcard"><b>Free gift card included</b><small>Every hamper comes with a complimentary handwritten gift card.</small></div>` : ''}
           ${!p.addon ? `<label class="gift-opt"><input type="checkbox" name="wrap"><span><b>Add gift wrap</b> · tissue, ribbon & dried flower (+${fmt(S.giftWrapFee)})</span></label>
-          <label class="note-field">Gift note <small>free · we’ll handwrite it</small><textarea name="note" maxlength="160" rows="2" placeholder="Happy birthday, love! Here’s a little something…"></textarea><span class="char"><span data-char>0</span>/160</span></label>` : ''}
+          <label class="note-field">${p.cat === 'hampers' ? 'Your gift card message' : 'Gift note'} <small>free · we’ll handwrite it</small><textarea name="note" maxlength="160" rows="2" placeholder="${p.cat === 'hampers' ? 'Write the message for your free gift card…' : 'Happy birthday, love! Here’s a little something…'}"></textarea><span class="char"><span data-char>0</span>/160</span></label>` : ''}
           <div class="buy-row">
             <div class="qty"><button type="button" data-q="-1" aria-label="Less">−</button><input name="qty" value="1" inputmode="numeric" aria-label="Quantity"><button type="button" data-q="1" aria-label="More">+</button></div>
             <button class="btn btn-sage grow" type="submit" name="act" value="add">Add to bag</button>
@@ -735,96 +829,221 @@ function pinEstimate(pin) {
 }
 
 /* =================== BUILDER =================== */
-const PACKS = [
-  { id: 'keepsake', name: 'Ivory keepsake box', price: 0, line: 'Rigid box, satin ribbon, tissue' },
-  { id: 'basket', name: 'Willow basket', price: 199, line: 'Woven basket with dried florals' },
-  { id: 'pouch', name: 'Satin pouch', price: 0, line: 'Soft drawstring, for small gifts' }
+const DEFAULT_PACKS = [
+  { id: 'keepsake', name: 'Ivory keepsake box', price: 0, line: 'Rigid box, satin ribbon, tissue', img: '' },
+  { id: 'basket', name: 'Willow basket', price: 199, line: 'Woven basket with dried florals', img: '' },
+  { id: 'pouch', name: 'Satin pouch', price: 0, line: 'Soft drawstring, for small gifts', img: '' }
 ];
-const RIBBONS = [['olive', 'Olive', '#6e7a4c'], ['champagne', 'Champagne', '#d8c39a'], ['blush', 'Blush', '#e7c3c0'], ['ivory', 'Ivory', '#f6efe0']];
-let build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
+const DEFAULT_RIBBONS = [
+  ['olive', 'Olive', '#6e7a4c'],
+  ['champagne', 'Champagne', '#d8c39a'],
+  ['blush', 'Blush', '#e7c3c0'],
+  ['ivory', 'Ivory', '#f6efe0']
+];
+const NOTE_PRESETS = ['Happy Birthday! ♡', 'Love you always', 'With love & thanks', 'Best wishes for your new chapter'];
+function builderCfg() {
+  const sb = SEC('gift_builder');
+  const packs = Array.isArray(sb.packs) && sb.packs.length
+    ? sb.packs.filter(p => p && p.id).map(p => ({ id: String(p.id), name: String(p.name || p.id), price: Math.max(0, Number(p.price) || 0), line: String(p.line || ''), img: String(p.img || '') }))
+    : DEFAULT_PACKS;
+  const ribbons = Array.isArray(sb.ribbons) && sb.ribbons.length
+    ? sb.ribbons.filter(r => r && (r.id || typeof r === 'string')).map(r => Array.isArray(r) ? r : [String(r.id), String(r.name || r.id), String(r.color || '#6e7a4c')])
+    : DEFAULT_RIBBONS;
+  const minItems = Math.max(1, Math.round(Number(sb.minItems) || 1));
+  const maxItems = Math.max(minItems, Math.min(24, Math.round(Number(sb.maxItems) || 12)));
+  const eligibleIds = Array.isArray(sb.productIds) && sb.productIds.length ? new Set(sb.productIds) : null;
+  return { sb, packs, ribbons, minItems, maxItems, eligibleIds };
+}
+let build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
+function ensureBuildDefaults() {
+  const { packs, ribbons } = builderCfg();
+  if (!packs.some(p => p.id === build.pack)) build.pack = packs[0]?.id || 'keepsake';
+  if (!ribbons.some(r => r[0] === build.ribbon)) build.ribbon = ribbons[0]?.[0] || 'olive';
+}
 function viewBuild(q) {
-  if (q.get('for') || q.get('occ') || q.get('budget')) { build = { ...build, label: q.get('for') ? (q.get('as') || '') : build.label, for: q.get('for') || build.for, occ: q.get('occ') || (q.get('for') && q.get('for') !== build.for ? '' : build.occ), budget: q.get('budget') || build.budget, step: 2 }; }
-  return `<section class="page-head build-head"><p class="eyebrow">The personal touch</p><h1>A box full of <em>you.</em></h1><p class="sec-sub">Choose the person, pick their favourites, and we’ll wrap it all up by hand.</p></section>
+  ensureBuildDefaults();
+  const { sb } = builderCfg();
+  if (q.get('for') || q.get('occ') || q.get('budget')) {
+    const nextFor = q.get('for') || build.for;
+    const nextOcc = q.get('occ') || (q.get('for') && q.get('for') !== build.for ? '' : build.occ);
+    const nextBudget = q.get('budget') || build.budget;
+    build = { ...build, label: q.get('for') ? (q.get('as') || '') : build.label, for: nextFor, occ: nextOcc, budget: nextBudget, cat: 'all', q: '', showAll: false, step: 2 };
+  }
+  return `<section class="page-head build-head"><p class="eyebrow">${esc(sb.builderEyebrow || 'The personal touch')}</p><h1>${richText(sb.builderHeadline || 'A box full of <em>you.</em>')}</h1><p class="sec-sub">${esc(sb.builderSubtitle || 'Choose the person, pick their favourites, and we’ll wrap it all up by hand.')}</p></section>
   <section class="builder"><div data-render="builder">${builderStep()}</div><aside class="build-summary" data-render="build-summary">${buildSummary()}</aside></section>`;
 }
-const forCouple = p => p.for.includes('couple') || p.occ.includes('anniversary');
-const suits = (p, who) => who === 'pair' ? forCouple(p) : who === 'corporate' ? (p.for.includes('team') || p.occ.includes('corporate')) : p.for.includes(who);
-function buildCandidates() {
+const forCouple = p => (Array.isArray(p.for) && p.for.includes('couple')) || (Array.isArray(p.occ) && p.occ.includes('anniversary'));
+const suits = (p, who) => {
+  const pf = Array.isArray(p.for) ? p.for : [], po = Array.isArray(p.occ) ? p.occ : [];
+  return who === 'pair' ? forCouple(p) : who === 'corporate' ? (pf.includes('team') || po.includes('corporate')) : pf.includes(who);
+};
+function buildPoolUnfilteredByCat() {
+  const { eligibleIds } = builderCfg();
   const b = window.BUDGETS.find(x => x.id === build.budget);
-  let list = P.filter(p => !p.addon);
-  if (build.for) { const f = list.filter(p => suits(p, build.for)); if (f.length >= 3) list = f; }
-  if (build.occ) { const f = list.filter(p => p.occ.includes(build.occ)); if (f.length >= 3) list = f; }
-  if (b?.max) list = list.filter(p => p.price <= b.max);
+  let list = P.filter(p => eligibleIds ? eligibleIds.has(p.id) : !p.addon);
+  if (!build.showAll) {
+    if (build.for) { const f = list.filter(p => suits(p, build.for)); if (f.length >= 3) list = f; }
+    if (build.occ) { const f = list.filter(p => Array.isArray(p.occ) && p.occ.includes(build.occ)); if (f.length >= 3) list = f; }
+    if (b?.max) list = list.filter(p => p.price <= b.max);
+    if (b?.min) list = list.filter(p => p.price >= b.min);
+  }
+  return list;
+}
+function buildCandidates() {
+  let list = buildPoolUnfilteredByCat();
+  if (build.cat && build.cat !== 'all') list = list.filter(p => p.cat === build.cat);
+  const query = (build.q || '').trim().toLowerCase();
+  if (query) list = list.filter(p => `${p.name} ${p.cat || ''} ${p.sub || ''}`.toLowerCase().includes(query));
   return list.sort((a, b2) => (a.cat === 'hampers') - (b2.cat === 'hampers') || a.price - b2.price);
 }
-function buildPrice() {
+function buildUnitPrice() {
+  const { packs } = builderCfg();
   const items = build.items.map(byId).filter(Boolean);
-  const pack = PACKS.find(p => p.id === build.pack);
+  const pack = packs.find(p => p.id === build.pack);
   return items.reduce((a, p) => a + p.price, 0) + (pack?.price || 0);
 }
+function buildPrice() { return buildUnitPrice() * Math.max(1, build.qty || 1); }
 function builderStep() {
-  const bar = `<ol class="build-steps">${['Who & why', 'Their favourites', 'Box & note', 'Review'].map((s, i) => `<li class="${build.step === i + 1 ? 'on' : build.step > i + 1 ? 'done' : ''}"><b>${i + 1}</b>${s}</li>`).join('')}</ol>`;
+  ensureBuildDefaults();
+  const { packs, ribbons, minItems, maxItems, eligibleIds } = builderCfg();
+  const stepOk = i => i === 1 || (i === 2 && !!build.for) || (i === 3 && build.items.length >= minItems) || (i === 4 && build.items.length >= minItems);
+  const bar = `<ol class="build-steps">${['Who & why', 'Their favourites', 'Box & note', 'Review'].map((s, i) => `<li class="${build.step === i + 1 ? 'on' : build.step > i + 1 ? 'done' : ''}${stepOk(i + 1) ? ' can-go' : ''}" data-bstep-tab="${i + 1}" role="button" tabindex="${stepOk(i + 1) ? 0 : -1}"><b>${build.step > i + 1 ? '✓' : i + 1}</b>${s}</li>`).join('')}</ol>`;
   const people = [...window.RECIPIENTS.slice(0, 8), { id: 'friend-f', name: 'Friend (her)' }, { id: 'friend-m', name: 'Friend (him)' }, { id: 'bride', name: 'Bride' }, { id: 'groom', name: 'Groom' }, { id: 'bridesmaid', name: 'Bridesmaid' }, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'kids', name: 'Kids' }, { id: 'self', name: 'Myself, of course' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }];
   if (build.step === 1) return bar + `<div class="build-card">
       <h2>Who are we making <em>smile?</em></h2>
-      <p class="eyebrow-sm">The lucky one</p><div class="chip-row wrap">${people.map(r => `<button class="chip${build.for === r.id ? ' on' : ''}" data-b="for" data-v="${r.id}">${r.name}</button>`).join('')}</div>
-      <p class="eyebrow-sm">The occasion</p><div class="chip-row wrap">${window.OCCASIONS.map(o => `<button class="chip${build.occ === o.id ? ' on' : ''}" data-b="occ" data-v="${o.id}">${o.name}</button>`).join('')}<button class="chip${build.occ === 'return' ? ' on' : ''}" data-b="occ" data-v="return">Return gifts</button></div>
-      <p class="eyebrow-sm">Your budget</p><div class="chip-row wrap">${window.BUDGETS.map(b => `<button class="chip${build.budget === b.id ? ' on' : ''}" data-b="budget" data-v="${b.id}">${b.name}</button>`).join('')}</div>
-      <div class="build-nav"><span></span><button class="btn btn-sage" data-bstep="2"${build.for ? '' : ' disabled'}>Choose their favourites →</button></div>
+      <p class="eyebrow-sm">The lucky one</p><div class="chip-row wrap">${people.map(r => `<button type="button" class="chip${build.for === r.id ? ' on' : ''}" data-b="for" data-v="${r.id}">${r.name}</button>`).join('')}</div>
+      <p class="eyebrow-sm">The occasion</p><div class="chip-row wrap">${window.OCCASIONS.map(o => `<button type="button" class="chip${build.occ === o.id ? ' on' : ''}" data-b="occ" data-v="${o.id}">${o.name}</button>`).join('')}<button type="button" class="chip${build.occ === 'return' ? ' on' : ''}" data-b="occ" data-v="return">Return gifts</button></div>
+      <p class="eyebrow-sm">Your budget</p><div class="chip-row wrap">${window.BUDGETS.map(b => `<button type="button" class="chip${build.budget === b.id ? ' on' : ''}" data-b="budget" data-v="${b.id}">${b.name}</button>`).join('')}</div>
+      <div class="build-nav"><span></span><button type="button" class="btn btn-sage" data-bstep="2"${build.for ? '' : ' disabled'}>Choose their favourites →</button></div>
     </div>`;
   if (build.step === 2) {
+    const pool = buildPoolUnfilteredByCat();
+    const poolCatCounts = pool.reduce((acc, p) => { if (p.cat) acc[p.cat] = (acc[p.cat] || 0) + 1; return acc; }, {});
+    // If previously selected category has 0 items for this recipient/budget, auto-reset to All
+    if (build.cat !== 'all' && !poolCatCounts[build.cat]) build.cat = 'all';
+    const catOrder = window.CATEGORIES.map(c => c.id).filter(id => id !== 'build' && id !== 'add-ons');
+    const orderedCats = [...new Set([...catOrder, ...Object.keys(poolCatCounts)])].filter(c => poolCatCounts[c]);
     const list = buildCandidates();
     return bar + `<div class="build-card">
-      <h2>Choose their <em>favourites.</em></h2><p class="sec-sub">Tap to add or remove. Mix as many as you like.</p>
-      <div class="pick-grid">${list.map(p => `<button class="pick${build.items.includes(p.id) ? ' on' : ''}" data-pick="${p.id}" aria-pressed="${build.items.includes(p.id)}">${media(p)}<span><b>${esc(p.name)}</b><small>${fmt(p.price)}</small></span><i>✓</i></button>`).join('') || '<p>No matches for this budget — try a higher one.</p>'}</div>
-      <div class="build-nav"><button class="btn-line" data-bstep="1">← Back</button><button class="btn btn-sage" data-bstep="3"${build.items.length ? '' : ' disabled'}>Box & note →</button></div>
+      <div class="build-card-head">
+        <div>
+          <h2>Choose their <em>favourites.</em></h2>
+          <p class="sec-sub">Tap to add or remove (${build.items.length}/${maxItems} selected${minItems > 1 ? ` · min ${minItems}` : ''}).</p>
+        </div>
+        <button type="button" class="chip${build.showAll ? ' on' : ''}" data-btoggle-all>${build.showAll ? 'Showing all gifts' : 'Show all gifts'}</button>
+      </div>
+      <div class="build-toolbar">
+        <input type="search" class="build-search" data-bsearch value="${esc(build.q)}" placeholder="Search gifts in the builder…" aria-label="Search gifts" />
+        <div class="chip-row wrap">
+          <button type="button" class="chip${build.cat === 'all' ? ' on' : ''}" data-bcat="all">All (${pool.length})</button>
+          ${orderedCats.map(c => `<button type="button" class="chip${build.cat === c ? ' on' : ''}" data-bcat="${esc(c)}">${esc(window.CATEGORIES.find(x => x.id === c)?.name || c)} (${poolCatCounts[c]})</button>`).join('')}
+        </div>
+      </div>
+      <div class="pick-grid">${list.map(p => {
+        const on = build.items.includes(p.id);
+        const oos = API && p.stock !== undefined && p.stock <= 0;
+        return `<button type="button" class="pick${on ? ' on' : ''}${oos ? ' oos' : ''}" data-pick="${p.id}" aria-pressed="${on}"${oos && !on ? ' disabled' : ''}>${media(p, '', 'img', { eager: true })}<span><b>${esc(p.name)}</b><small>${oos ? 'Sold out' : fmt(p.price)}</small></span><i>${on ? '✓' : '+'}</i></button>`;
+      }).join('') || `<div class="build-empty"><p class="fine">No gifts match this filter right now.</p><button type="button" class="btn-line" data-btoggle-all>Show all gifts (${P.filter(p => !p.addon).length})</button></div>`}</div>
+      <div class="build-nav"><button type="button" class="btn-line" data-bstep="1">← Back</button><button type="button" class="btn btn-sage" data-bstep="3"${build.items.length >= minItems ? '' : ' disabled'}>Box &amp; note →</button></div>
     </div>`;
   }
-  if (build.step === 3) return bar + `<div class="build-card">
+  if (build.step === 3) {
+    const noteLen = (build.note || '').length;
+    return bar + `<div class="build-card">
       <h2>Wrap it <em>beautifully.</em></h2>
-      <p class="eyebrow-sm">Packaging</p><div class="pack-grid">${PACKS.map(k => `<button class="pack${build.pack === k.id ? ' on' : ''}" data-b="pack" data-v="${k.id}"><b>${k.name}</b><small>${k.line}</small><em>${k.price ? '+' + fmt(k.price) : 'Included'}</em></button>`).join('')}</div>
-      <p class="eyebrow-sm">Ribbon</p><div class="chip-row">${RIBBONS.map(([id, n, c]) => `<button class="swatch${build.ribbon === id ? ' on' : ''}" data-b="ribbon" data-v="${id}" style="--sw:${c}" aria-label="${n} ribbon"><i></i>${n}</button>`).join('')}</div>
-      <label class="note-field">Your note <small>free · handwritten</small><textarea data-bnote maxlength="200" rows="3" placeholder="To my favourite person…">${esc(build.note)}</textarea></label>
+      <p class="eyebrow-sm">Packaging</p><div class="pack-grid">${packs.map(k => `<button type="button" class="pack${build.pack === k.id ? ' on' : ''}" data-b="pack" data-v="${esc(k.id)}">${k.img ? `<span class="pack-img">${cmsMedia(k.img, 320)}</span>` : ''}<b>${esc(k.name)}</b><small>${esc(k.line)}</small><em>${k.price ? '+' + fmt(k.price) : 'Included'}</em></button>`).join('')}</div>
+      <p class="eyebrow-sm">Ribbon</p><div class="chip-row wrap">${ribbons.map(([id, n, c]) => `<button type="button" class="swatch${build.ribbon === id ? ' on' : ''}" data-b="ribbon" data-v="${esc(id)}" style="--sw:${esc(c)}" aria-label="${esc(n)} ribbon"><i></i>${esc(n)}</button>`).join('')}</div>
+      <label class="note-field">Your note <small>free · handwritten · <span data-bnote-count>${noteLen}</span>/200</small><textarea data-bnote maxlength="200" rows="3" placeholder="To my favourite person…">${esc(build.note)}</textarea></label>
+      <div class="chip-row wrap build-presets">${NOTE_PRESETS.map(txt => `<button type="button" class="chip" data-bpreset="${esc(txt)}">${esc(txt)}</button>`).join('')}</div>
       <label class="note-field">From<input data-bfrom maxlength="40" value="${esc(build.from)}" placeholder="Your name"></label>
-      <div class="build-nav"><button class="btn-line" data-bstep="2">← Back</button><button class="btn btn-sage" data-bstep="4">Review my box →</button></div>
+      <div class="build-nav"><button type="button" class="btn-line" data-bstep="2">← Back</button><button type="button" class="btn btn-sage" data-bstep="4">Review my box →</button></div>
     </div>`;
-  const items = build.items.map(byId).filter(Boolean), pack = PACKS.find(p => p.id === build.pack);
+  }
+  const items = build.items.map(byId).filter(Boolean), pack = packs.find(p => p.id === build.pack) || packs[0], rib = ribbons.find(r => r[0] === build.ribbon) || ribbons[0];
   return bar + `<div class="build-card review">
-    <h2>Your box, <em>all ready.</em></h2>
-    <div class="review-box" style="--rb:${RIBBONS.find(r => r[0] === build.ribbon)[2]}"><div class="rb-lid"></div><div class="rb-items">${items.map(p => media(p)).join('')}</div></div>
-    <ul class="review-list">${items.map(p => `<li><span>${esc(p.name)}</span><b>${fmt(p.price)}</b></li>`).join('')}<li><span>${pack.name} · ${build.ribbon} ribbon</span><b>${pack.price ? fmt(pack.price) : 'Included'}</b></li>${build.note ? `<li class="note-li">“${esc(build.note)}”${build.from ? ` — ${esc(build.from)}` : ''}</li>` : ''}</ul>
-    <div class="review-total"><span>Box total</span><b>${fmt(buildPrice())}</b></div>
-    <div class="build-nav"><button class="btn-line" data-bstep="3">← Back</button><button class="btn btn-sage" data-addbox>Add my box to bag</button></div>
+    <div class="build-card-head">
+      <h2>Your box, <em>all ready.</em></h2>
+      <div class="build-quick-links"><button type="button" class="text-link" data-bstep="2">Edit items</button> · <button type="button" class="text-link" data-bstep="3">Edit box &amp; note</button></div>
+    </div>
+    <div class="review-box" style="--rb:${esc(rib?.[2] || '#6e7a4c')}"><div class="rb-lid"></div><div class="rb-items">${items.map(p => media(p)).join('')}</div></div>
+    <ul class="review-list">${items.map(p => `<li><span>${esc(p.name)}</span><b>${fmt(p.price)}</b></li>`).join('')}<li><span>${esc(pack?.name || '')} · ${esc(rib?.[1] || '')} ribbon</span><b>${pack?.price ? fmt(pack.price) : 'Included'}</b></li>${build.note ? `<li class="note-li">“${esc(build.note)}”${build.from ? ` — ${esc(build.from)}` : ''}</li>` : ''}</ul>
+    <div class="review-qty-row">
+      <span>Quantity</span>
+      <div class="bp-qty"><button type="button" data-bqty="-1" aria-label="Decrease quantity">−</button><span>${build.qty}</span><button type="button" data-bqty="1" aria-label="Increase quantity">+</button></div>
+    </div>
+    <div class="review-total"><span>Box total${build.qty > 1 ? ` (${build.qty} × ${fmt(buildUnitPrice())})` : ''}</span><b>${fmt(buildPrice())}</b></div>
+    <div class="build-nav"><button type="button" class="btn-line" data-bstep="3">← Back</button><button type="button" class="btn btn-sage" data-addbox>Add my box to bag</button></div>
   </div>`;
 }
 function buildSummary() {
-  const items = build.items.map(byId).filter(Boolean), b = window.BUDGETS.find(x => x.id === build.budget), total = buildPrice();
-  const pctUsed = b?.max ? Math.min(100, total / b.max * 100) : 0;
+  ensureBuildDefaults();
+  const { packs, ribbons } = builderCfg();
+  const items = build.items.map(byId).filter(Boolean), b = window.BUDGETS.find(x => x.id === build.budget), unit = buildUnitPrice(), total = buildPrice();
+  const pack = packs.find(p => p.id === build.pack), rib = ribbons.find(r => r[0] === build.ribbon);
+  const pctUsed = b?.max ? Math.min(100, unit / b.max * 100) : 0;
   const who = build.label || [...window.RECIPIENTS, ...window.WEDDING, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'self', name: 'Myself' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }].find(r => r.id === build.for)?.name || build.for;
-  return `<p class="eyebrow-sm">Your box so far</p>
+  return `<div class="bs-head"><p class="eyebrow-sm">Your box so far</p>${items.length ? `<button type="button" class="text-link bs-clear" data-bclear>Clear</button>` : ''}</div>
     <p class="bs-meta">${who ? `For <b>${esc(who)}</b>` : 'Choose who it’s for'}${build.occ ? ` · ${esc(window.OCCASIONS.find(o => o.id === build.occ)?.name || 'Return gifts')}` : ''}</p>
-    ${items.length ? `<ul class="bs-items">${items.map(p => `<li>${media(p)}<span>${esc(p.name)}</span><b>${fmt(p.price)}</b></li>`).join('')}</ul>` : '<p class="fine">Nothing in your box yet.</p>'}
-    <div class="bs-total"><span>Total</span><b>${fmt(total)}</b></div>
-    ${b?.max ? `<div class="meter${total > b.max ? ' over' : ''}"><i style="width:${pctUsed}%"></i></div><p class="fine">${total > b.max ? `${fmt(total - b.max)} over your ${b.name.toLowerCase()} budget` : `${fmt(b.max - total)} left in your budget`}</p>` : ''}`;
+    ${items.length ? `<ul class="bs-items">${items.map(p => `<li>${media(p)}<span>${esc(p.name)}</span><b>${fmt(p.price)}</b><button type="button" class="bs-rem" data-pick="${p.id}" aria-label="Remove ${esc(p.name)}" title="Remove">×</button></li>`).join('')}</ul>` : '<p class="fine">Nothing in your box yet.</p>'}
+    <div class="bs-pack"><span>${esc(pack?.name || '')} · ${esc(rib?.[1] || '')} ribbon</span><b>${pack?.price ? '+' + fmt(pack.price) : 'Free'}</b></div>
+    <div class="bs-total"><span>Total${build.qty > 1 ? ` (×${build.qty})` : ''}</span><b>${fmt(total)}</b></div>
+    ${b?.max ? `<div class="meter${unit > b.max ? ' over' : ''}"><i style="width:${pctUsed}%"></i></div><p class="fine">${unit > b.max ? `${fmt(unit - b.max)} over your ${b.name.toLowerCase()} budget` : `${fmt(b.max - unit)} left in your budget`}</p>` : ''}`;
 }
-function rerenderBuild() { const a = $('[data-render="builder"]'), s = $('[data-render="build-summary"]'); if (a) a.innerHTML = builderStep(); if (s) s.innerHTML = buildSummary(); hydratePh(); }
+function rerenderBuild(keepFocus = false) {
+  const a = $('[data-render="builder"]'), s = $('[data-render="build-summary"]');
+  const pos = keepFocus ? document.activeElement?.selectionStart : null;
+  if (a) a.innerHTML = builderStep();
+  if (s) s.innerHTML = buildSummary();
+  hydratePh();
+  if (keepFocus) {
+    const inp = $('[data-bsearch]');
+    if (inp) { inp.focus(); if (pos != null) inp.setSelectionRange(pos, pos); }
+  }
+}
 function bindBuilder() {
   const root = $('.builder'); if (!root) return;
   root.addEventListener('click', e => {
-    const b = e.target.closest('[data-b]'), pick = e.target.closest('[data-pick]'), st = e.target.closest('[data-bstep]');
-    if (b) { if (b.dataset.b === 'for') build.label = ''; build[b.dataset.b] = build[b.dataset.b] === b.dataset.v && b.dataset.b !== 'pack' && b.dataset.b !== 'ribbon' ? '' : b.dataset.v; rerenderBuild(); }
-    if (pick) { const id = pick.dataset.pick; build.items = build.items.includes(id) ? build.items.filter(x => x !== id) : [...build.items, id]; rerenderBuild(); }
-    if (st && !st.disabled) { build.step = +st.dataset.bstep; rerenderBuild(); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    const b = e.target.closest('[data-b]'), pick = e.target.closest('[data-pick]'), st = e.target.closest('[data-bstep]'), tab = e.target.closest('[data-bstep-tab]');
+    const cat = e.target.closest('[data-bcat]'), preset = e.target.closest('[data-bpreset]'), bqty = e.target.closest('[data-bqty]');
+    const { minItems, maxItems } = builderCfg();
+    if (b) {
+      if (b.dataset.b === 'for') build.label = '';
+      if (['for', 'occ', 'budget'].includes(b.dataset.b)) { build.cat = 'all'; build.q = ''; build.showAll = false; }
+      build[b.dataset.b] = build[b.dataset.b] === b.dataset.v && b.dataset.b !== 'pack' && b.dataset.b !== 'ribbon' ? '' : b.dataset.v;
+      rerenderBuild(); return;
+    }
+    if (cat) { build.cat = cat.dataset.bcat; rerenderBuild(); return; }
+    if (e.target.closest('[data-btoggle-all]')) { build.showAll = !build.showAll; if (build.showAll) { build.cat = 'all'; build.q = ''; } rerenderBuild(); return; }
+    if (e.target.closest('[data-bclear]')) { build.items = []; if (build.step > 2) build.step = 2; rerenderBuild(); toast('Box cleared'); return; }
+    if (preset) { build.note = preset.dataset.bpreset; rerenderBuild(); return; }
+    if (bqty) { build.qty = Math.max(1, Math.min(20, (build.qty || 1) + Number(bqty.dataset.bqty))); rerenderBuild(); return; }
+    if (pick && !pick.disabled) {
+      const id = pick.dataset.pick;
+      if (build.items.includes(id)) build.items = build.items.filter(x => x !== id);
+      else if (build.items.length >= maxItems) { toast(`Up to ${maxItems} items fit in one box.`); return; }
+      else build.items = [...build.items, id];
+      rerenderBuild(); return;
+    }
+    if (tab && tab.classList.contains('can-go')) { build.step = +tab.dataset.bstepTab; rerenderBuild(); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (st && !st.disabled) {
+      const next = +st.dataset.bstep;
+      if (next >= 3 && build.items.length < minItems) { toast(`Please choose at least ${minItems} gift${minItems > 1 ? 's' : ''}.`); return; }
+      build.step = next; rerenderBuild(); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
+    }
     if (e.target.closest('[data-addbox]')) {
-      const items = build.items.slice();
-      addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildPrice() });
-      build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
+      const items = build.items.slice(), { packs } = builderCfg();
+      addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildUnitPrice(), qty: build.qty || 1 });
+      build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: packs[0]?.id || 'keepsake', ribbon: builderCfg().ribbons[0]?.[0] || 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
       rerenderBuild(); toast('Your custom box is in the bag ♡');
     }
   });
   root.addEventListener('input', e => {
-    if (e.target.matches('[data-bnote]')) build.note = e.target.value;
+    if (e.target.matches('[data-bnote]')) {
+      build.note = e.target.value;
+      const cnt = $('[data-bnote-count]'); if (cnt) cnt.textContent = String(build.note.length);
+    }
     if (e.target.matches('[data-bfrom]')) build.from = e.target.value;
+    if (e.target.matches('[data-bsearch]')) { build.q = e.target.value; rerenderBuild(true); }
   });
 }
 
@@ -901,7 +1120,8 @@ function renderCartDrawer() {
           <b class="bp-cl-total">${fmt(l.unit * l.qty)}</b>
         </div>
         <p class="bp-cl-unit">${fmt(l.unit)}</p>
-        ${l.type === 'box' ? `<small>${l.items.map(i => byId(i)?.name).filter(Boolean).join(', ')} · ${PACKS.find(p => p.id === l.pack)?.name}</small>` : ''}
+        ${l.type === 'box' ? `<small>${l.items.map(i => byId(i)?.name).filter(Boolean).join(', ')} · ${esc(builderCfg().packs.find(p => p.id === l.pack)?.name || l.pack)}</small><small class="cl-giftcard">Free gift card included</small>` : ''}
+        ${l.p?.cat === 'hampers' ? `<small class="cl-giftcard">Free gift card included</small>` : ''}
         ${l.wrap ? `<small>Gift wrap (+${fmt(S.giftWrapFee)})</small>` : ''}
         ${l.note ? `<small class="cl-note">Note: “${esc(l.note)}”</small>` : ''}
         <div class="bp-cl-actions">
@@ -957,7 +1177,8 @@ function viewCheckout() {
         <label>Deliver by <small>optional — for birthdays & surprises</small><input name="date" type="date" value="${esc(f.date)}"></label>
       </fieldset>
       <fieldset><legend><b>3</b> Payment</legend>
-        ${[['upi', 'UPI', 'We’ll send a UPI request or QR on WhatsApp'], ['card', 'Card / net banking', 'We’ll send a secure payment link'], ['cod', 'Cash on delivery', 'Pay when it arrives']].map(([v, n, d], i) => `<label class="pay"><input type="radio" name="pay" value="${v}"${(f.pay || 'upi') === v ? ' checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}
+        ${[['upi', 'UPI', 'We’ll send a UPI request or QR on WhatsApp'], ['card', 'Card / net banking', 'We’ll send a secure payment link'], ['cod', 'Cash on delivery', 'Pay when it arrives']].map(([v, n, d]) => `<label class="pay"><input type="radio" name="pay" value="${v}"${(f.pay || 'upi') === v ? ' checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}
+        ${qrBlockHtml({ compact: true })}
       </fieldset>
       <label class="note-field">Anything else? <small>optional</small><textarea name="extra" rows="2" placeholder="Colour preference, surprise instructions…">${esc(f.extra)}</textarea></label>
       <p class="form-error" data-error hidden></p>
@@ -966,7 +1187,7 @@ function viewCheckout() {
     </form>
     <aside class="co-summary">
       <p class="eyebrow-sm">Order summary</p>
-      <ul>${t.ls.map(l => `<li><span class="cl-img">${l.p ? media(l.p) : '<span data-photo="arrives" data-w="200"></span>'}<i>${l.qty}</i></span><span>${esc(l.title)}${l.wrap ? '<small>Gift wrapped</small>' : ''}</span><b>${fmt(l.unit * l.qty)}</b></li>`).join('')}${t.freeGift ? `<li><span class="cl-img">${media(byId(S.freeGiftId))}</span><span>Satin Scrunchie & Bow Set<small>Free gift</small></span><b>FREE</b></li>` : ''}</ul>
+      <ul>${t.ls.map(l => `<li><span class="cl-img">${l.p ? media(l.p) : '<span data-photo="arrives" data-w="200"></span>'}<i>${l.qty}</i></span><span>${esc(l.title)}${(l.type === 'box' || l.p?.cat === 'hampers') ? '<small>Free gift card included</small>' : ''}${l.wrap ? '<small>Gift wrapped</small>' : ''}</span><b>${fmt(l.unit * l.qty)}</b></li>`).join('')}${t.freeGift ? `<li><span class="cl-img">${media(byId(S.freeGiftId))}</span><span>Satin Scrunchie & Bow Set<small>Free gift</small></span><b>FREE</b></li>` : ''}</ul>
       <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">Apply</button></form>
       ${t.couponMsg ? `<p class="fine warn">${t.couponMsg}</p>` : ''}
       <div class="sum">
@@ -1000,8 +1221,9 @@ function bindCheckout() {
     const t = totals(), id = 'HBH-' + Date.now().toString(36).slice(-5).toUpperCase();
     const pay = { upi: 'UPI', card: 'Card / net banking link', cod: 'Cash on delivery' }[f.pay || 'upi'];
     const itemLines = t.ls.map(l => `• ${l.title} × ${l.qty} — ${fmt(l.unit * l.qty)}` +
-      (l.type === 'box' ? `\n   (${l.items.map(i => byId(i)?.name).join(', ')}; ${PACKS.find(p => p.id === l.pack)?.name}, ${l.ribbon} ribbon${l.note ? `; note: "${l.note}"` : ''})` : '') +
-      (l.wrap ? ' + gift wrap' : '') + (l.note && l.type !== 'box' ? `\n   Note: "${l.note}"` : '')).join('\n');
+      (l.type === 'box' ? `\n   (${l.items.map(i => byId(i)?.name).join(', ')}; ${builderCfg().packs.find(p => p.id === l.pack)?.name || l.pack}, ${l.ribbon} ribbon${l.note ? `; gift card note: "${l.note}"` : ''})` : '') +
+      ((l.type === 'box' || l.p?.cat === 'hampers') ? ' · Free gift card included' : '') +
+      (l.wrap ? ' + gift wrap' : '') + (l.note && l.type !== 'box' ? `\n   Gift card note: "${l.note}"` : '')).join('\n');
     const msg = `Hi Harsha! I'd like to place an order ♡\n\nOrder ${id}\n${itemLines}${t.freeGift ? '\n• Free satin scrunchie set' : ''}\n\nSubtotal: ${fmt(t.subtotal)}${t.discount ? `\nDiscount (${t.discountLabel}): −${fmt(t.discount)}` : ''}${t.wrap ? `\nGift wrap: ${fmt(t.wrap)}` : ''}\nShipping: ${t.shipping ? fmt(t.shipping) : 'Free'}\nTotal: ${fmt(t.total)}\nPayment: ${pay}\n\nName: ${f.name}\nPhone: ${phone}${f.email ? `\nEmail: ${f.email}` : ''}${f.isGift ? `\nGift for: ${f.rname || '-'} ${f.rphone || ''}` : ''}\nAddress: ${f.address}, ${f.city}, ${f.state} ${f.pin}${f.date ? `\nDeliver by: ${f.date}` : ''}${f.extra ? `\nNotes: ${f.extra}` : ''}`;
     state.lastOrder = { id, total: t.total, msg, name: f.name.split(' ')[0], at: Date.now(), items: t.ls.reduce((n, l) => n + l.qty, 0) };
     state.orders = [state.lastOrder, ...(state.orders || [])].slice(0, 20);
@@ -1066,6 +1288,7 @@ function viewOrder() {
     <p class="sec-sub">Your order opened in WhatsApp. Press send, and Harsha will confirm stock, delivery date and payment personally — usually within a few hours.</p>
     ${API && o.token !== undefined ? `<div class="order-live" data-live-order><p class="fine">Loading your order status…</p></div>${state.user ? '<p class="fine">You can follow this order any time from <a class="text-link" href="#/account">your account</a>.</p>' : ''}` : ''}
     <div class="done-actions"><a class="btn btn-sage" href="${waLink(o.msg)}" target="_blank" rel="noopener">Open WhatsApp again</a><button class="btn-line" data-copy-order>Copy order details</button></div>
+    ${qrBlockHtml({ compact: false })}
     <ol class="done-steps"><li><b>1</b>Send the WhatsApp message</li><li><b>2</b>We confirm & share payment</li><li><b>3</b>Packed by hand, shipped in 48 hrs</li></ol>
     <a class="text-link" href="#/shop">Continue shopping →</a>
   </section>`;
@@ -1294,13 +1517,83 @@ function sendReset(f) {
     sessionStorage.setItem('hbh-next', 'account'); signIn(null, r.data.user); toast('Password changed. You’re signed in ♡');
   }).catch(() => { btn.disabled = false; err.hidden = false; err.textContent = 'We couldn’t reach the shop. Please try again.'; });
 }
+function qrInfo() {
+  const b = SEC('bio_links');
+  const img = b.qrImage || S.upiQr || '';
+  const upiId = b.upiId || S.upiId || '';
+  const label = b.qrLabel || 'Scan to pay via UPI or connect on WhatsApp';
+  const showBio = String(b.showQrOnBio ?? 'true') !== 'false';
+  const showCheckout = String(b.showQrOnCheckout ?? 'true') !== 'false';
+  const waNum = (b.whatsapp || S.whatsapp || '').replace(/\D/g, '');
+  const waMsg = b.whatsappMsg || 'Hi Harsha! I saw your link and would love to order ♡';
+  const ig = b.instagram || S.instagram || '';
+  return { b, img, upiId, label, showBio, showCheckout, waNum, waMsg, ig };
+}
+function qrBlockHtml({ compact = false, force = false } = {}) {
+  const { img, upiId, label, showCheckout } = qrInfo();
+  if (!img && !upiId) return '';
+  if (!force && !showCheckout) return '';
+  return `<div class="qr-card${compact ? ' compact' : ''}">
+    ${img ? `<img class="qr-img" src="${esc(img)}" alt="Payment & WhatsApp QR code" loading="lazy" />` : ''}
+    <div class="qr-meta">
+      <b>Scan QR Code</b>
+      <small>${esc(label)}</small>
+      ${upiId ? `<button type="button" class="code-chip qr-upi" data-copy="${esc(upiId)}">${esc(upiId)} <span>Tap to copy UPI ID</span></button>` : ''}
+    </div>
+  </div>`;
+}
+function viewBio() {
+  const { b, img, upiId, label, showBio, waNum, waMsg, ig } = qrInfo();
+  const waHref = `https://wa.me/${waNum}?text=${encodeURIComponent(waMsg)}`;
+  const rawLinks = Array.isArray(b.links) && b.links.length ? b.links : [
+    { title: 'DIY — Build Your Own Box', subtitle: 'Pick favourites, packaging & handwritten note', url: '#/build', group: 'DIY', badge: 'Popular' },
+    { title: 'Cosmetics Collection', subtitle: 'Lip trios, compacts & beauty tools', url: '#/shop?cat=cosmetics', group: 'Cosmetics', badge: '' },
+    { title: 'Curated Hampers', subtitle: 'Ready-to-gift boxes wrapped in satin', url: '#/shop?cat=hampers', group: 'Shop', badge: '' },
+    { title: 'Jewellery Edit', subtitle: 'Pearls, pendants & everyday sparkle', url: '#/shop?cat=jewellery', group: 'Shop', badge: '' },
+  ];
+  const groups = ['DIY', 'Cosmetics', 'Bio', 'Shop', 'Social'];
+  const orderedGroups = [...new Set([...groups, ...rawLinks.map(l => l.group || 'Links')])];
+  const linkSections = orderedGroups.map(g => {
+    const items = rawLinks.filter(l => (l.group || 'Links') === g && l.title && l.url);
+    if (!items.length) return '';
+    return `<div class="bio-group">
+      <p class="eyebrow-sm">${esc(g)}</p>
+      <div class="bio-list">${items.map(l => {
+        const ext = /^https?:\/\//i.test(l.url);
+        return `<a class="bio-link" href="${esc(l.url)}"${ext ? ' target="_blank" rel="noopener"' : ''}>
+          <span><b>${esc(l.title)}${l.badge ? ` <em>${esc(l.badge)}</em>` : ''}</b>${l.subtitle ? `<small>${esc(l.subtitle)}</small>` : ''}</span>
+          <i aria-hidden="true">→</i>
+        </a>`;
+      }).join('')}</div>
+    </div>`;
+  }).join('');
+  return `<section class="bio-page${String(b.cleanMode ?? 'true') !== 'false' ? ' bio-clean' : ''}">
+    <div class="bio-card">
+      <div class="bio-head">
+        ${b.profileImage ? `<span class="bio-avatar">${cmsMedia(b.profileImage, 240, 'faces')}</span>` : `<span class="bio-avatar bio-monogram">H</span>`}
+        <h1>${esc(b.title || S.name || 'Handpicked by Harsha')}</h1>
+        <p>${esc(b.bio || 'Curated jewellery, hampers, cosmetics & DIY gift boxes — wrapped by hand with love.')}</p>
+        <div class="bio-quick-btns">
+          <a class="btn btn-sage" href="${esc(waHref)}" target="_blank" rel="noopener">WhatsApp</a>
+          ${ig ? `<a class="btn-line" href="${esc(ig)}" target="_blank" rel="noopener">Instagram</a>` : ''}
+        </div>
+      </div>
+      ${linkSections}
+      ${showBio && (img || upiId) ? `<div class="bio-qr-wrap">${qrBlockHtml({ force: true })}</div>` : ''}
+      <p class="bio-foot">Direct links · No ads · <a href="#/">Visit full shop</a></p>
+    </div>
+  </section>`;
+}
 function viewContact() {
+  const { ig, waNum } = qrInfo();
+  const waHref = `https://wa.me/${waNum}?text=${encodeURIComponent('Hi Harsha!')}`;
   return `<section class="page-head"><p class="eyebrow">Come say hello</p><h1>Let’s make something <em>lovely.</em></h1><p class="sec-sub">For orders, custom boxes or anything at all — we reply personally.</p></section>
   <section class="section contact-grid">
-    <a class="contact-card" data-wa="Hi Harsha!" target="_blank" rel="noopener"><i>✆</i><b>WhatsApp</b><small>Fastest — orders & questions</small></a>
-    ${S.instagram ? `<a class="contact-card" href="${S.instagram}" target="_blank" rel="noopener"><i>◎</i><b>Instagram</b><small>New arrivals & unboxings</small></a>` : `<div class="contact-card"><i>◎</i><b>Instagram</b><small>Coming soon</small></div>`}
-    ${S.email ? `<a class="contact-card" href="mailto:${S.email}"><i>✉</i><b>Email</b><small>${S.email}</small></a>` : `<a class="contact-card" href="#/corporate"><i>◇</i><b>Group gifting</b><small>Corporate, weddings, return gifts</small></a>`}
-  </section>`;
+    <a class="contact-card" href="${esc(waHref)}" target="_blank" rel="noopener"><i>✆</i><b>WhatsApp</b><small>${waNum ? '+' + esc(waNum) : 'Fastest — orders & questions'}</small></a>
+    ${ig ? `<a class="contact-card" href="${esc(ig)}" target="_blank" rel="noopener"><i>◎</i><b>Instagram</b><small>New arrivals & unboxings</small></a>` : `<div class="contact-card"><i>◎</i><b>Instagram</b><small>Coming soon</small></div>`}
+    ${S.email ? `<a class="contact-card" href="mailto:${esc(S.email)}"><i>✉</i><b>Email</b><small>${esc(S.email)}</small></a>` : `<a class="contact-card" href="#/bio"><i>✦</i><b>DIY &amp; Bio Links</b><small>Cosmetics, DIY box, QR &amp; direct links</small></a>`}
+  </section>
+  <section class="section contact-qr">${qrBlockHtml({ force: true })}</section>`;
 }
 function viewNotFound() { return `<section class="page-head"><p class="eyebrow">Oops</p><h1>This little page <em>wandered off.</em></h1><a class="btn btn-sage" href="#/">Back home</a></section>`; }
 
@@ -1320,13 +1613,13 @@ function renderMenu() {
   const el = $('[data-render="menu"]');
   const u = state.user;
   el.innerHTML = `${u ? `<div class="menu-acc">${avatar(u, 'acc-av')}<a href="#/account"><b>${esc(u.name)}</b><small>My account</small></a><button class="link-btn" data-logout>Log out</button></div>` : `<a class="menu-acc" href="#/account"><span class="acc-av av-initial">♡</span><span><b>Sign in</b><small>With Google or email</small></span></a>`}<a class="btn btn-sage full" href="#/build">Create your own box</a>
-    <details open><summary>Shop by category<i>+</i></summary>${window.CATEGORIES.map(c => `<a href="#/shop?cat=${c.id}">${c.name}</a>`).join('')}</details>
+    <details open><summary>Shop by category<i>+</i></summary>${window.CATEGORIES.map(c => `<a href="${esc(c.link || `#/shop?cat=${c.id}`)}">${esc(c.name)}</a>`).join('')}</details>
     <details><summary>Shop by person<i>+</i></summary><a href="#/shop?for=her">For her</a><a href="#/shop?for=him">For him</a>${window.RECIPIENTS.slice(0, 8).map(r => `<a href="#/shop?for=${r.id}">${r.name}</a>`).join('')}<a href="#/shop?for=kids">Kids</a></details>
     <details><summary>Shop by occasion<i>+</i></summary>${window.OCCASIONS.map(o => `<a href="${o.id === 'corporate' ? '#/corporate' : '#/shop?occ=' + o.id}">${o.name}</a>`).join('')}</details>
     <details><summary>Shop by budget<i>+</i></summary>${window.BUDGETS.map(b => `<a href="#/shop?budget=${b.id}">${b.name}</a>`).join('')}</details>
     <a href="#/shop?occ=wedding">Wedding gifts</a><a href="#/corporate">Corporate gifting</a><a href="#/about">Our story</a><a href="#/faq">FAQs</a><a href="#/contact">Contact</a>`;
   const fill = (k, html) => { const m = $(`[data-mega="${k}"]`); if (m) m.innerHTML = html; };
-  fill('cats', window.CATEGORIES.map(c => `<a href="#/shop?cat=${c.id}">${c.name}</a>`).join(''));
+  fill('cats', window.CATEGORIES.map(c => `<a href="${esc(c.link || `#/shop?cat=${c.id}`)}">${esc(c.name)}</a>`).join(''));
   fill('people', `<a href="#/shop?for=her">For her</a><a href="#/shop?for=him">For him</a>` + ['mother', 'father', 'sister', 'brother', 'kids'].map(id => `<a href="#/shop?for=${id}">${window.RECIPIENTS.find(r => r.id === id).name}</a>`).join('') + '<a href="#/shop?for=couple">Couples</a><a href="#/shop?for=kids">Kids</a>');
   fill('occasions', window.OCCASIONS.map(o => `<a href="${o.id === 'corporate' ? '#/corporate' : '#/shop?occ=' + o.id}">${o.name}</a>`).join(''));
   fill('budgets', window.BUDGETS.map(b => `<a href="#/shop?budget=${b.id}">${b.name}</a>`).join('') + '<a href="#/shop?sort=discount">On sale</a>');
@@ -1503,5 +1796,5 @@ inkLogo();
 $$('[data-year]').forEach(el => { el.textContent = new Date().getFullYear(); });
 renderMenu(); render(); renderCartDrawer();
 if (API) { loadAccount(); recheckCoupon(); }
-if (!state.seenWelcome) setTimeout(() => { if (!document.querySelector('.drawer.open, .modal.open') && !/^#\/(account|checkout)/.test(location.hash)) { openPanel('welcome'); hydratePh($('#welcome')); } state.seenWelcome = true; save(); }, 6000);
+if (!state.seenWelcome) setTimeout(() => { if (!document.querySelector('.drawer.open, .modal.open') && !/^#\/(account|checkout|bio|links)/.test(location.hash)) { openPanel('welcome'); hydratePh($('#welcome')); } state.seenWelcome = true; save(); }, 6000);
 })();

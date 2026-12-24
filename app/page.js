@@ -21,7 +21,7 @@ export default function Shop() {
   return (
     <>
       <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=DM+Sans:wght@400;500;600;700&family=Allura&display=swap" />
-      <link rel="stylesheet" precedence="default" href="/css/style.css?v=next2" />
+      <link rel="stylesheet" precedence="default" href="/css/style.css?v=next7" />
       <div id="shell" style={{ display: 'contents' }} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: storefrontHtml() }} />
     </>
   );

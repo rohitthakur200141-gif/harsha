@@ -1034,23 +1034,35 @@
           </div>
           <input type="search" id="secProdSearch" placeholder="Search products by name or SKU..." style="margin-bottom:8px;" />
           <div class="checklist" id="secProdChecklist"></div>
+          <div class="pagination" id="secProdPagination">
+            <span id="secProdPageInfo"></span>
+            <div class="page-btns" id="secProdPageBtns"></div>
+          </div>
         </div>` : ''}
       <div style="display:flex;justify-content:flex-end;margin-top:16px;">
         <button class="btn btn-primary" id="saveSectionBtn">Save Section</button>
       </div>`;
 
     if (hasProductPicker) {
+      let secProdPage = 1;
+      const SEC_PROD_PER_PAGE = 10;
       const renderSecProds = () => {
         const q = (document.getElementById('secProdSearch')?.value || '').toLowerCase();
         const box = document.getElementById('secProdChecklist');
         const activeProds = allProducts.filter(p => p.active && p.price > 0 && (!q || `${p.name} ${p.sku || ''}`.toLowerCase().includes(q)));
-        box.innerHTML = activeProds.map(p => `
+        const total = activeProds.length;
+        const pages = Math.max(1, Math.ceil(total / SEC_PROD_PER_PAGE));
+        if (secProdPage > pages) secProdPage = pages;
+        const slice = activeProds.slice((secProdPage - 1) * SEC_PROD_PER_PAGE, secProdPage * SEC_PROD_PER_PAGE);
+        box.innerHTML = slice.length
+          ? slice.map(p => `
           <label class="check-row">
             <input type="checkbox" value="${esc(p.id)}" ${selectedProds.has(p.id) ? 'checked' : ''} />
             <img class="thumb" src="${esc(resolveImg(p.image || p.thumb || p.img))}" style="width:32px;height:38px;" />
             <span style="flex:1;"><strong>${esc(p.name)}</strong> <small style="color:var(--muted);">${esc(p.sku || '')}</small></span>
             <span>${fmtMoney(p.price)}</span>
-          </label>`).join('');
+          </label>`).join('')
+          : `<div style="padding:14px;text-align:center;color:var(--muted);font-size:13px;">No matching products found.</div>`;
         box.querySelectorAll('input[type="checkbox"]').forEach(cb => {
           cb.onchange = () => {
             if (cb.checked) selectedProds.add(cb.value); else selectedProds.delete(cb.value);
@@ -1058,8 +1070,15 @@
           };
         });
         document.getElementById('secProdCount').textContent = `${selectedProds.size} Selected`;
+        document.getElementById('secProdPageInfo').textContent = `Showing ${slice.length} of ${total} products (Page ${secProdPage} of ${pages})`;
+        const pBtns = document.getElementById('secProdPageBtns');
+        pBtns.innerHTML = `
+          <button type="button" class="btn btn-sm" ${secProdPage <= 1 ? 'disabled' : ''} id="prevSecProdPage">Prev</button>
+          <button type="button" class="btn btn-sm" ${secProdPage >= pages ? 'disabled' : ''} id="nextSecProdPage">Next</button>`;
+        if (secProdPage > 1) document.getElementById('prevSecProdPage').onclick = () => { secProdPage--; renderSecProds(); };
+        if (secProdPage < pages) document.getElementById('nextSecProdPage').onclick = () => { secProdPage++; renderSecProds(); };
       };
-      document.getElementById('secProdSearch').oninput = renderSecProds;
+      document.getElementById('secProdSearch').oninput = () => { secProdPage = 1; renderSecProds(); };
       document.getElementById('secProdClearBtn').onclick = () => { selectedProds.clear(); renderSecProds(); };
       renderSecProds();
     }

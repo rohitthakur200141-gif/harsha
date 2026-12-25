@@ -17,10 +17,10 @@
 
   const STANDARD_CATS = [
     { slug: 'jewellery', label: 'Jewellery', prefix: 'JW' },
-    { slug: 'cosmetics', label: 'Makeup', prefix: 'MK' },
-    { slug: 'bags', label: 'Bags', prefix: 'BG' },
+    { slug: 'cosmetics', label: 'Cosmetics & Makeup', prefix: 'MK' },
+    { slug: 'bags', label: 'Bags & wallets', prefix: 'BG' },
     { slug: 'hampers', label: 'Hampers', prefix: 'HM' },
-    { slug: 'perfume', label: 'Perfume', prefix: 'PF' },
+    { slug: 'perfume', label: 'Perfumes & Fragrances', prefix: 'PF' },
     { slug: 'accessories', label: 'Accessories', prefix: 'AC' },
     { slug: 'soft-toys', label: 'Soft Toys', prefix: 'ST' },
     { slug: 'candles', label: 'Candles', prefix: 'CN' },

@@ -64,9 +64,12 @@ window.VIDEOS = {
 
 window.CATEGORIES = [
   { id: 'jewellery', name: 'Jewellery', line: 'Little treasures', img: 'photo-1786052337650-9e1c0dd01f5e' },
+  { id: 'cosmetics', name: 'Makeup', line: 'A touch of pretty', img: 'photo-1773372238338-f26460145162' },
+  { id: 'jewellery', name: 'Jewellery', line: 'Little treasures', img: 'photo-1786052337650-9e1c0dd01f5e' },
+  { id: 'bags', name: 'Bags & wallets', line: 'Everyday lovely', img: 'photo-1691480150204-66dd1eb77391' },
+  { id: 'build', name: 'Create your own', line: 'Build your own box', img: 'photo-1592903297149-37fb25202dfa', link: '#/build' },
   { id: 'hampers', name: 'Hampers', line: 'All wrapped in love', img: 'photo-1592903297149-37fb25202dfa' },
   { id: 'perfume', name: 'Perfumes & Fragrances', line: 'Beautiful memories', img: 'photo-1622618991746-fe6004db3a47' },
-  { id: 'bags', name: 'Bags & wallets', line: 'Everyday lovely', img: 'photo-1691480150204-66dd1eb77391' },
   { id: 'cosmetics', name: 'Cosmetics & Makeup', line: 'A touch of pretty', img: 'photo-1773372238338-f26460145162' },
   { id: 'accessories', name: 'Accessories', line: 'Finishing touches', img: 'photo-1788079961873-e1663ddf5ec0' },
   { id: 'soft-toys', name: 'Soft toys', line: 'Little cuddle friends', img: 'photo-1652501595862-1d06fe543544' },
@@ -135,7 +138,7 @@ window.CUSTOMISE = [
     { name: 'Daughter', for: 'kids' }, { name: 'Son', for: 'kids' }, { name: 'Niece', for: 'kids' }, { name: 'Nephew', for: 'kids' },
     { name: 'Baby', for: 'kids' }, { name: 'Little friend', for: 'kids' }
   ] },
-  { id: 'couple', name: 'Couple', line: 'For two hearts together', img: 'photo-1774814328175-86c1ed4949e6', options: [
+  { id: 'couple', name: 'Couple', line: 'For two hearts together', img: 'assets/people/couple.jpg', options: [
     { name: 'Newlyweds', for: 'couple', occ: 'wedding' }, { name: 'Engaged couple', for: 'pair', occ: 'wedding' },
     { name: 'Anniversary', for: 'pair', occ: 'anniversary' }, { name: 'Parents', for: 'pair' }, { name: 'Friends who are a couple', for: 'pair' }
   ] },

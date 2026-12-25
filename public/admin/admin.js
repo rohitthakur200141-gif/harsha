@@ -764,11 +764,7 @@
       };
     });
     tbody.querySelectorAll('[data-dispatch]').forEach(b => {
-      b.onclick = async () => {
-        const r = await api(`/shipping/dispatch/${encodeURIComponent(b.dataset.dispatch)}`, { method: 'POST', body: {} });
-        toast(`Dispatched! AWB: ${r.awbCode}`);
-        renderOrders();
-      };
+      b.onclick = () => openInvoiceModal(allOrders.find(x => x.orderId === b.dataset.dispatch));
     });
     tbody.querySelectorAll('[data-track]').forEach(b => {
       b.onclick = async () => {
@@ -783,6 +779,9 @@
 
   function openInvoiceModal(o) {
     if (!o) return;
+    const c = o.customer || {};
+    const statePin = [c.state, c.pin].map(v => String(v ?? '').trim()).filter(Boolean).join(' - ');
+    const fullAddress = [c.address, c.city, statePin].map(v => String(v ?? '').trim()).filter(Boolean).join(', ');
     document.getElementById('orderInvoiceBody').innerHTML = `
       <div style="border:1px solid var(--border);padding:20px;border-radius:8px;">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:14px;">
@@ -794,8 +793,8 @@
           </div>
         </div>
         <div style="margin-bottom:14px;">
-          <strong>Customer:</strong> ${esc(o.customer?.name || 'Guest')} · ${esc(o.customer?.phone || '')} · ${esc(o.customer?.email || '')}<br/>
-          <strong>Address:</strong> ${esc(o.customer?.address || '')}
+          <strong>Customer:</strong> ${esc(c.name || 'Guest')} · ${esc(c.phone || '')} · ${esc(c.email || '')}<br/>
+          <strong>Address:</strong> ${esc(fullAddress || '—')}
         </div>
         <table>
           <thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead>
@@ -803,8 +802,283 @@
             ${(o.items || []).map(it => `<tr><td>${esc(it.name)}</td><td>${it.qty}</td><td>${fmtMoney(it.price * it.qty)}</td></tr>`).join('')}
           </tbody>
         </table>
-        <div style="text-align:right;margin-top:14px;font-size:16px;"><strong>Total: ${fmtMoney(o.totalAmount)}</strong></div>
+        <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:13.5px;">
+          <div>Product Subtotal: <strong>${fmtMoney(o.subtotal ?? o.totalAmount)}</strong></div>
+          ${o.discount ? `<div style="color:#1b6b3a;">Discount${o.discountLabel ? ` (${esc(o.discountLabel)})` : ''}: <strong>− ${fmtMoney(o.discount)}</strong></div>` : ''}
+          ${o.wrap ? `<div>Gift Wrap: <strong>${fmtMoney(o.wrap)}</strong></div>` : ''}
+          <div>Delivery Charge: <strong>${(o.shippingAmount ?? o.shipping ?? 0) > 0 ? fmtMoney(o.shippingAmount ?? o.shipping) : 'FREE'}</strong></div>
+          <div style="font-size:16px;margin-top:4px;"><strong>Final Total: ${fmtMoney(o.totalAmount)}</strong></div>
+        </div>
+      </div>
+      <div class="no-print" style="border:1px solid var(--border);padding:16px 20px;border-radius:8px;margin-top:14px;background:#faf7f2;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong>Package Details</strong>
+          <span style="font-size:12px;color:var(--muted);">Required before Shiprocket shipment</span>
+        </div>
+        <form id="orderPackageForm" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end;">
+          <div class="field" style="margin:0;"><label style="font-size:12px;">Weight (kg)</label><input id="pkgWeight" type="number" step="any" min="0.01" placeholder="kg" value="${o.package?.weight != null ? esc(o.package.weight) : ''}" ${o.status === 'cancelled' ? 'disabled' : ''} /></div>
+          <div class="field" style="margin:0;"><label style="font-size:12px;">Length (cm)</label><input id="pkgLength" type="number" step="any" min="0.01" placeholder="cm" value="${o.package?.length != null ? esc(o.package.length) : ''}" ${o.status === 'cancelled' ? 'disabled' : ''} /></div>
+          <div class="field" style="margin:0;"><label style="font-size:12px;">Breadth (cm)</label><input id="pkgBreadth" type="number" step="any" min="0.01" placeholder="cm" value="${o.package?.breadth != null ? esc(o.package.breadth) : ''}" ${o.status === 'cancelled' ? 'disabled' : ''} /></div>
+          <div class="field" style="margin:0;"><label style="font-size:12px;">Height (cm)</label><input id="pkgHeight" type="number" step="any" min="0.01" placeholder="cm" value="${o.package?.height != null ? esc(o.package.height) : ''}" ${o.status === 'cancelled' ? 'disabled' : ''} /></div>
+          <div style="grid-column:1 / -1;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" id="checkCourierBtn" class="btn btn-gold btn-sm" ${o.status === 'cancelled' ? 'disabled' : ''}>Check Courier Availability</button>
+            <button type="submit" class="btn btn-primary btn-sm" ${o.status === 'cancelled' ? 'disabled' : ''}>Save Package Details</button>
+          </div>
+        </form>
+        <div id="courierResults" style="margin-top:12px;"></div>
+        <div id="shipmentReviewBox" style="margin-top:14px;"></div>
       </div>`;
+    let pickupInfo = null;
+    let selectedCourier = null;
+    const reviewEl = document.getElementById('shipmentReviewBox');
+
+    function renderShipmentReview() {
+      if (!reviewEl) return;
+      const pkg = o.package || {};
+      const hasPkg = [pkg.weight, pkg.length, pkg.breadth, pkg.height].every(v => Number.isFinite(Number(v)) && Number(v) > 0);
+      const phoneDigits = String(c.phone || '').replace(/\D/g, '');
+      const hasDelivery = Boolean(
+        String(c.name || '').trim() &&
+        /^(\d{10}|91\d{10})$/.test(phoneDigits) &&
+        String(c.address || '').trim() &&
+        String(c.city || '').trim() &&
+        String(c.state || '').trim() &&
+        /^[1-9]\d{5}$/.test(String(c.pin || '').trim())
+      );
+      const hasItems = Array.isArray(o.items) && o.items.length > 0;
+      const hasPickup = Boolean(pickupInfo && pickupInfo.location && /^[1-9]\d{5}$/.test(String(pickupInfo.pinCode || '').trim()));
+      const hasCourier = Boolean(selectedCourier && Number.isInteger(Number(selectedCourier.courierId)) && Number(selectedCourier.courierId) > 0);
+      const isEligibleStatus = ['confirmed', 'packed'].includes(o.status);
+      const payMode = (o.payment || o.paymentMethod) === 'cod' ? 'COD' : 'Prepaid';
+      const isEligiblePay = payMode === 'COD' || o.paymentStatus === 'paid';
+      const alreadyDispatched = Boolean(String(o.tracking || '').trim());
+      const hasPartialShipment = Boolean(!alreadyDispatched && o.shiprocketShipmentId);
+
+      const missing = [];
+      if (alreadyDispatched) missing.push(`Already dispatched (AWB: ${o.tracking})`);
+      else if (o.status === 'cancelled') missing.push('Order is cancelled');
+      else if (!isEligibleStatus) missing.push('Order must be confirmed or packed');
+      if (!alreadyDispatched && !isEligiblePay) missing.push('Prepaid order must be paid');
+      if (!alreadyDispatched && !hasPickup) missing.push('Pickup details (click Check Courier Availability)');
+      if (!alreadyDispatched && !hasDelivery) missing.push('Delivery details');
+      if (!alreadyDispatched && !hasItems) missing.push('Product items');
+      if (!alreadyDispatched && !hasPkg) missing.push('Package measurements');
+      if (!alreadyDispatched && !hasCourier) missing.push('Selected courier');
+
+      const canBook = !alreadyDispatched && isEligibleStatus && isEligiblePay && hasPickup && hasDelivery && hasItems && hasPkg && hasCourier;
+      const custDelivery = Number(o.shippingAmount ?? o.shipping ?? 0);
+      const freeShippingGiven = custDelivery === 0;
+      const pickupAddr = pickupInfo ? [pickupInfo.address, pickupInfo.city, pickupInfo.state].map(v => String(v || '').trim()).filter(Boolean).join(', ') : '';
+
+      let costHtml = '<div style="color:var(--muted);">Select a courier above to view estimated Shiprocket freight and business shipping impact.</div>';
+      if (selectedCourier) {
+        const freight = Number(selectedCourier.freightCharge || 0);
+        const diff = custDelivery - freight;
+        let diffLabel = 'Break-even (₹0 difference)';
+        let diffColor = '#1b6b3a';
+        if (freeShippingGiven && freight > 0) {
+          diffLabel = `Business bears ${fmtMoney(freight)} (customer received free delivery)`;
+          diffColor = '#9a5b13';
+        } else if (diff < 0) {
+          diffLabel = `Business shipping shortfall: ${fmtMoney(Math.abs(diff))}`;
+          diffColor = '#9a5b13';
+        } else if (diff > 0) {
+          diffLabel = `Shipping collection exceeds freight by ${fmtMoney(diff)}`;
+          diffColor = '#1b6b3a';
+        }
+        costHtml = `
+          <div>Customer delivery charge collected: <strong>${custDelivery > 0 ? fmtMoney(custDelivery) : 'FREE (₹0)'}</strong></div>
+          <div>Actual Shiprocket freight estimate: <strong>${fmtMoney(freight)}</strong></div>
+          ${payMode === 'COD' && selectedCourier.codCharges != null ? `<div>Shiprocket COD handling fee (estimate): <strong>${fmtMoney(selectedCourier.codCharges)}</strong></div>` : ''}
+          <div style="color:${diffColor};font-weight:600;margin-top:2px;">${diffLabel}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Estimate only until shipment is booked and final freight is billed by Shiprocket. Shiprocket charges are paid separately by the business.</div>`;
+      }
+
+      reviewEl.innerHTML = `
+        <div style="border:1px solid var(--border);border-radius:8px;padding:14px 16px;background:#fff;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+            <strong>Shipment Review</strong>
+            <span style="font-size:12px;font-weight:600;color:${alreadyDispatched || !missing.length ? '#1b6b3a' : '#9a5b13'};">
+              ${alreadyDispatched ? 'Dispatched via Shiprocket' : (missing.length ? 'Incomplete' : 'Ready for shipment booking — Not booked yet.')}
+            </span>
+          </div>
+          ${alreadyDispatched ? `
+            <div style="margin-bottom:10px;padding:10px 12px;border-radius:6px;background:#eef8f1;border:1px solid #b7dfc4;font-size:12.5px;">
+              <div><strong>Shipment Booked</strong> · Status: <strong>${esc((o.status || 'shipped').toUpperCase())}</strong></div>
+              <div>AWB: <strong>${esc(o.tracking)}</strong> · Shipment ID: <strong>${esc(o.shiprocketShipmentId || '—')}</strong> · Courier: <strong>${esc(o.courierName || '—')}</strong></div>
+            </div>
+          ` : ''}
+          ${hasPartialShipment ? `
+            <div style="margin-bottom:10px;padding:10px 12px;border-radius:6px;background:#fff8eb;border:1px solid #f0d199;font-size:12.5px;color:#8a530f;">
+              Shiprocket shipment <strong>${esc(o.shiprocketShipmentId)}</strong> was already created, but AWB assignment did not complete. Click <strong>Retry AWB &amp; Dispatch via Shiprocket</strong> to assign the AWB. The existing Shiprocket shipment will be reused.
+            </div>
+          ` : ''}
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;font-size:12.5px;">
+            <div>
+              <div style="color:var(--muted);font-weight:600;margin-bottom:2px;">Pickup</div>
+              ${pickupInfo
+                ? `<div><strong>${esc(pickupInfo.location)}</strong></div>
+                   <div>${esc(pickupAddr || '—')}</div>
+                   <div>PIN: ${esc(pickupInfo.pinCode || '—')}</div>`
+                : '<div style="color:var(--muted);">Run Check Courier Availability to load pickup details.</div>'}
+            </div>
+            <div>
+              <div style="color:var(--muted);font-weight:600;margin-bottom:2px;">Delivery</div>
+              <div><strong>${esc(c.name || '—')}</strong>${c.phone ? ` · ${esc(c.phone)}` : ''}</div>
+              <div>${esc(fullAddress || '—')}</div>
+              <div>PIN: ${esc(c.pin || '—')}</div>
+            </div>
+            <div>
+              <div style="color:var(--muted);font-weight:600;margin-bottom:2px;">Products</div>
+              <div>${hasItems ? o.items.map(it => `${esc(it.name)} × ${it.qty}`).join('<br/>') : '—'}</div>
+            </div>
+            <div>
+              <div style="color:var(--muted);font-weight:600;margin-bottom:2px;">Package &amp; Payment</div>
+              <div>${hasPkg ? `${esc(pkg.weight)} kg · ${esc(pkg.length)} × ${esc(pkg.breadth)} × ${esc(pkg.height)} cm` : 'Measurements not saved'}</div>
+              <div>Payment: <strong>${payMode}</strong> (${esc((o.paymentStatus || 'pending').toUpperCase())})</div>
+              ${payMode === 'COD' ? `<div>COD amount to collect: <strong>${fmtMoney(o.totalAmount)}</strong></div>` : ''}
+              <div>Customer delivery fee: <strong>${custDelivery > 0 ? fmtMoney(custDelivery) : 'FREE (₹0)'}</strong></div>
+            </div>
+            <div style="grid-column:1 / -1;border-top:1px solid var(--border);padding-top:8px;">
+              <div style="color:var(--muted);font-weight:600;margin-bottom:2px;">Selected Courier</div>
+              ${selectedCourier
+                ? `<div><strong>${esc(selectedCourier.courierName)}</strong> · Est. Freight: ${fmtMoney(selectedCourier.freightCharge)}${selectedCourier.etd ? ` · Est. Delivery: ${esc(selectedCourier.etd)}` : ''}</div>`
+                : '<div style="color:var(--muted);">No courier selected yet.</div>'}
+            </div>
+            <div style="grid-column:1 / -1;border-top:1px solid var(--border);padding-top:8px;background:#faf7f2;padding:8px 10px;border-radius:6px;">
+              <div style="color:var(--muted);font-weight:600;margin-bottom:4px;">Shipping Cost &amp; Business Impact (Estimate)</div>
+              ${costHtml}
+            </div>
+          </div>
+          ${missing.length ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;color:#9a5b13;">${alreadyDispatched ? esc(missing[0]) : `Missing / required: ${esc(missing.join(', '))}`}</div>` : ''}
+          ${alreadyDispatched ? '' : `
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+              <button type="button" id="bookShiprocketBtn" class="btn btn-primary btn-sm" ${canBook ? '' : 'disabled'}>${hasPartialShipment ? 'Retry AWB &amp; Dispatch via Shiprocket' : 'Book &amp; Dispatch via Shiprocket'}</button>
+            </div>
+          `}
+        </div>`;
+
+      const bookBtn = document.getElementById('bookShiprocketBtn');
+      if (bookBtn) {
+        bookBtn.onclick = async () => {
+          if (!canBook) return;
+          const summaryLines = [
+            `Order ID: ${o.orderId}`,
+            `Customer: ${c.name || ''}`,
+            `Delivery Address: ${fullAddress || '—'}`,
+            `Package: ${pkg.weight} kg (${pkg.length} × ${pkg.breadth} × ${pkg.height} cm)`,
+            `Selected Courier: ${selectedCourier.courierName}`,
+            `Estimated Shiprocket Freight: ${fmtMoney(selectedCourier.freightCharge)}`,
+            `Payment Mode: ${payMode}`,
+            ...(payMode === 'COD' ? [`COD Amount to Collect: ${fmtMoney(o.totalAmount)}`] : [])
+          ];
+          if (!window.confirm(`Confirm Shiprocket booking & dispatch?\n\n${summaryLines.join('\n')}`)) return;
+
+          bookBtn.disabled = true;
+          bookBtn.textContent = 'Booking & assigning AWB…';
+          try {
+            const res = await api(`/shipping/dispatch/${encodeURIComponent(o.orderId)}`, {
+              method: 'POST',
+              body: { courierId: Number(selectedCourier.courierId) }
+            });
+            o.status = res.status || 'shipped';
+            o.tracking = res.awbCode || '';
+            o.shiprocketOrderId = res.shiprocketOrderId || o.shiprocketOrderId || '';
+            o.shiprocketShipmentId = res.shiprocketShipmentId || o.shiprocketShipmentId || '';
+            o.courierId = res.courierId ?? selectedCourier.courierId;
+            o.courierName = res.courierName || selectedCourier.courierName;
+            toast(`Dispatched via ${o.courierName || 'Shiprocket'}! AWB: ${o.tracking}`);
+            await renderOrders();
+            const refreshed = allOrders.find(x => x.orderId === o.orderId) || o;
+            openInvoiceModal(refreshed);
+          } catch (err) {
+            try {
+              const latest = await api(`/admin/orders/${encodeURIComponent(o.orderId)}`);
+              if (latest?.order) {
+                o.shiprocketOrderId = latest.order.shiprocketOrderId || o.shiprocketOrderId;
+                o.shiprocketShipmentId = latest.order.shiprocketShipmentId || o.shiprocketShipmentId;
+                o.status = latest.order.status || o.status;
+                o.tracking = latest.order.tracking || o.tracking;
+              }
+            } catch {}
+            renderShipmentReview();
+            const msg = o.shiprocketShipmentId && !o.tracking
+              ? `${err.message || 'AWB assignment failed.'} Shipment ID ${o.shiprocketShipmentId} was saved — select a courier and retry.`
+              : (err.message || 'Could not dispatch order via Shiprocket');
+            toast(msg);
+          }
+        };
+      }
+    }
+
+    renderShipmentReview();
+
+    const pkgForm = document.getElementById('orderPackageForm');
+    if (pkgForm) {
+      pkgForm.onsubmit = async e => {
+        e.preventDefault();
+        try {
+          const payload = {
+            weight: document.getElementById('pkgWeight').value,
+            length: document.getElementById('pkgLength').value,
+            breadth: document.getElementById('pkgBreadth').value,
+            height: document.getElementById('pkgHeight').value,
+          };
+          const res = await api(`/admin/orders/${encodeURIComponent(o.orderId)}/package`, { method: 'PUT', body: payload });
+          o.package = res.package;
+          renderShipmentReview();
+          toast('Package details saved');
+        } catch (err) {
+          toast(err.message || 'Could not save package details');
+        }
+      };
+    }
+    const checkBtn = document.getElementById('checkCourierBtn');
+    const resultsEl = document.getElementById('courierResults');
+    if (checkBtn && resultsEl) {
+      checkBtn.onclick = async () => {
+        const origText = checkBtn.textContent;
+        selectedCourier = null;
+        pickupInfo = null;
+        renderShipmentReview();
+        checkBtn.disabled = true;
+        checkBtn.textContent = 'Checking couriers…';
+        resultsEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted);">Checking Shiprocket courier availability…</div>';
+        try {
+          const res = await api(`/shipping/serviceability/${encodeURIComponent(o.orderId)}`);
+          pickupInfo = res.pickup || { location: res.pickupLocation, address: '', city: '', state: '', pinCode: res.pickupPostcode };
+          const couriers = res.couriers || [];
+          if (!couriers.length) {
+            resultsEl.innerHTML = '<div style="font-size:13px;color:var(--muted);padding:8px 0;">No couriers available for this delivery PIN and package.</div>';
+          } else {
+            resultsEl.innerHTML = `
+              <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">Available couriers (${esc(res.pickupPostcode)} → ${esc(res.deliveryPostcode)} · ${res.cod ? 'COD' : 'Prepaid'}):</div>
+              <div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;background:#fff;">
+                <table style="margin:0;">
+                  <thead><tr><th style="width:60px;">Select</th><th>Courier</th><th>Charge</th><th>Est. Delivery</th></tr></thead>
+                  <tbody>
+                    ${couriers.map((cr, idx) => `<tr><td><input type="radio" name="selectedCourier" value="${idx}" aria-label="Select ${esc(cr.courierName)}" /></td><td><strong>${esc(cr.courierName)}</strong></td><td>${fmtMoney(cr.freightCharge)}</td><td>${esc(cr.etd || '—')}</td></tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>`;
+            resultsEl.querySelectorAll('input[name="selectedCourier"]').forEach(radio => {
+              radio.onchange = () => {
+                selectedCourier = couriers[Number(radio.value)] || null;
+                renderShipmentReview();
+              };
+            });
+          }
+          renderShipmentReview();
+        } catch (err) {
+          resultsEl.innerHTML = '';
+          renderShipmentReview();
+          toast(err.message || 'Could not check courier availability');
+        } finally {
+          checkBtn.disabled = o.status === 'cancelled';
+          checkBtn.textContent = origText;
+        }
+      };
+    }
     document.getElementById('adminOrderDetailsModal').classList.add('open');
   }
 

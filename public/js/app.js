@@ -133,7 +133,9 @@ function totals() {
   const discountLabel = discount ? (useCoupon ? `Coupon ${state.coupon}` : tier.label) : '';
   const wrap = ls.reduce((a, l) => a + (l.wrap ? S.giftWrapFee * l.qty : 0), 0);
   const after = subtotal - discount;
-  const shipping = subtotal === 0 || after >= S.freeShippingAt ? 0 : S.shippingFee;
+  const freeAt = S.freeShippingAt ?? 1000;
+  const fee = S.shippingFee ?? 100;
+  const shipping = subtotal === 0 || subtotal >= freeAt ? 0 : fee;
   const freeGift = subtotal >= S.freeGiftAt;
   const nextTier = [...S.tiers].reverse().find(t => giftCount < t.qty);
   return { ls, subtotal, mrpTotal, giftCount, discount, discountLabel, couponMsg, wrap, shipping, freeGift, nextTier, total: after + wrap + shipping, count: ls.reduce((a, l) => a + l.qty, 0) };
@@ -530,11 +532,11 @@ function startCountdown() {
 }
 
 /* revolving coverflow */
-let revTimer, revIdx = 0, revPaused = reduceMotion;
+let revTimer, revIdx = 0, revPaused = reduceMotion, revHover = false, revDragging = false;
 function startRevolve() {
-  clearInterval(revTimer); revIdx = 0; layoutRevolve(); tiltRevolve();
+  clearInterval(revTimer); revIdx = 0; revHover = false; revDragging = false; layoutRevolve(); tiltRevolve();
   const btn = $('[data-rev-pause]'); if (btn) btn.textContent = revPaused ? 'Play autoplay' : 'Pause autoplay';
-  revTimer = setInterval(() => { if (!revPaused && $('.revolve-stage') && !document.hidden) { revIdx++; layoutRevolve(); } }, 1500);
+  revTimer = setInterval(() => { if (!revPaused && !revHover && !revDragging && $('.revolve-stage') && !document.hidden) { revIdx++; layoutRevolve(); } }, 1500);
 }
 function layoutRevolve() {
   const items = $$('.rev-item'); if (!items.length) return;
@@ -550,9 +552,51 @@ function layoutRevolve() {
   });
 }
 function tiltRevolve() {
-  const st = $('.hero3d .revolve'); if (!st || reduceMotion) return;
+  const st = $('.hero3d .revolve'); if (!st) return;
+  const stage = $('.revolve-stage', st);
+  let startX = 0, lastX = 0, dragAcc = 0, moved = false, wheelAcc = 0;
+
+  if (stage) {
+    stage.ondragstart = e => e.preventDefault();
+    stage.onpointerover = e => { if (e.target.closest('.rev-item')) revHover = true; };
+    stage.onpointerout = e => {
+      if (!e.relatedTarget || !e.relatedTarget.closest?.('.rev-item')) revHover = false;
+    };
+    stage.onpointerdown = e => {
+      if (e.button && e.button !== 0) return;
+      revDragging = true;
+      startX = lastX = e.clientX;
+      dragAcc = 0;
+      moved = false;
+    };
+    stage.onpointermove = e => {
+      if (!revDragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      if (Math.abs(e.clientX - startX) > 8) moved = true;
+      dragAcc += dx;
+      const stepPx = 60;
+      while (dragAcc <= -stepPx) { revIdx++; layoutRevolve(); dragAcc += stepPx; }
+      while (dragAcc >= stepPx) { revIdx--; layoutRevolve(); dragAcc -= stepPx; }
+    };
+    const endDrag = () => { revDragging = false; setTimeout(() => { moved = false; }, 0); };
+    stage.onpointerup = endDrag;
+    stage.onpointercancel = endDrag;
+    stage.onclick = e => { if (moved && e.target.closest('.rev-item')) e.preventDefault(); };
+  }
+
+  st.addEventListener('wheel', e => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
+    e.preventDefault();
+    wheelAcc += e.deltaX;
+    const stepPx = 45;
+    while (wheelAcc >= stepPx) { revIdx++; layoutRevolve(); wheelAcc -= stepPx; }
+    while (wheelAcc <= -stepPx) { revIdx--; layoutRevolve(); wheelAcc += stepPx; }
+  }, { passive: false });
+
+  if (reduceMotion) return;
   st.onpointermove = e => { const r = st.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; st.style.setProperty('--ry', (x * 14).toFixed(2) + 'deg'); st.style.setProperty('--rx', (-y * 10).toFixed(2) + 'deg'); };
-  st.onpointerleave = () => { st.style.setProperty('--ry', '0deg'); st.style.setProperty('--rx', '0deg'); };
+  st.onpointerleave = () => { revHover = false; revDragging = false; st.style.setProperty('--ry', '0deg'); st.style.setProperty('--rx', '0deg'); };
 }
 
 /* =================== SHOP =================== */
@@ -842,25 +886,25 @@ function renderCartDrawer() {
     return;
   }
   const afterDisc = t.subtotal - t.discount;
-  const shipGoal = S.freeShippingAt || 799;
+  const shipGoal = S.freeShippingAt ?? 1000;
   const giftGoal = S.freeGiftAt || 1499;
   const topTier = Array.isArray(S.tiers) && S.tiers.length ? [...S.tiers].sort((a, b) => b.qty - a.qty)[0] : null;
   const giftProd = byId(S.freeGiftId);
-  const shipDone = afterDisc >= shipGoal;
+  const shipDone = t.subtotal >= shipGoal;
   const giftDone = t.freeGift;
   const tierDone = topTier ? t.giftCount >= topTier.qty : false;
-  const shipLeft = Math.max(0, shipGoal - afterDisc);
+  const shipLeft = Math.max(0, shipGoal - t.subtotal);
   const giftLeft = Math.max(0, giftGoal - t.subtotal);
   const tierLeft = topTier ? Math.max(0, topTier.qty - t.giftCount) : 0;
 
-  let rewardMsg = 'Yay! You have unlocked all your rewards! 🎉';
-  if (!shipDone) rewardMsg = `Add <b>${fmt(shipLeft)}</b> more to unlock <b>Free Shipping</b>!`;
-  else if (!giftDone) rewardMsg = `Add <b>${fmt(giftLeft)}</b> more to unlock your free <b>Surprise Gift</b>!`;
-  else if (topTier && !tierDone) rewardMsg = `Add <b>${tierLeft}</b> more gift${tierLeft > 1 ? 's' : ''} to unlock <b>${topTier.off}% off</b>!`;
+  let rewardMsg = 'Congratulations! You qualify for <b>FREE delivery</b>.';
+  if (!shipDone) rewardMsg = `Add <b>${fmt(shipLeft)}</b> more to get <b>FREE delivery</b>.`;
+  else if (!giftDone) rewardMsg = `Congratulations! You qualify for <b>FREE delivery</b>. Add <b>${fmt(giftLeft)}</b> more for a free <b>Surprise Gift</b>!`;
+  else if (topTier && !tierDone) rewardMsg = `Congratulations! You qualify for <b>FREE delivery</b>. Add <b>${tierLeft}</b> more gift${tierLeft > 1 ? 's' : ''} for <b>${topTier.off}% off</b>!`;
 
   // Progress bar aligned smoothly across 3 evenly spaced milestones (16.67%, 50%, 83.33%, 100%)
   let fillPct = 0;
-  if (!shipDone) fillPct = Math.min(1, afterDisc / shipGoal) * 16.67;
+  if (!shipDone) fillPct = Math.min(1, t.subtotal / shipGoal) * 16.67;
   else if (!giftDone) fillPct = 16.67 + Math.min(1, Math.max(0, (t.subtotal - shipGoal) / Math.max(1, giftGoal - shipGoal))) * 33.33;
   else if (topTier && !tierDone) fillPct = 50 + Math.min(1, t.giftCount / topTier.qty) * 33.33;
   else fillPct = 100;
@@ -923,13 +967,13 @@ function renderCartDrawer() {
   if (foot) {
     foot.hidden = false;
     foot.innerHTML = `
-      ${(t.discount || t.wrap || t.shipping) ? `<div class="bp-sum-extra">
-        <p><span>Subtotal</span><b>${fmt(t.subtotal)}</b></p>
+      <div class="bp-sum-extra">
+        <p><span>Product subtotal</span><b>${fmt(t.subtotal)}</b></p>
         ${t.discount ? `<p class="save"><span>${esc(t.discountLabel)}</span><b>− ${fmt(t.discount)}</b></p>` : ''}
         ${t.wrap ? `<p><span>Gift wrap</span><b>${fmt(t.wrap)}</b></p>` : ''}
-        ${t.shipping ? `<p><span>Shipping</span><b>${fmt(t.shipping)}</b></p>` : ''}
-      </div>` : ''}
-      <div class="bp-est-row"><span>Estimated total</span><b>${fmt(t.total)}</b></div>
+        <p><span>Delivery charge</span><b>${t.shipping ? fmt(t.shipping) : 'FREE'}</b></p>
+      </div>
+      <div class="bp-est-row"><span>Total</span><b>${fmt(t.total)}</b></div>
       ${mrpSaved > 0 ? `<p class="bp-save-pill">You save ${fmt(mrpSaved)} on this order ♡</p>` : ''}
       <p class="bp-tax-note">Taxes included. Discounts and <a href="#/shipping" data-close>shipping</a> calculated at checkout.</p>
       <a class="bp-checkout-btn" href="#/checkout" data-close>Check out</a>`;
@@ -957,12 +1001,21 @@ function viewCheckout() {
         <label>Deliver by <small>optional — for birthdays & surprises</small><input name="date" type="date" value="${esc(f.date)}"></label>
       </fieldset>
       <fieldset><legend><b>3</b> Payment</legend>
-        ${[['upi', 'UPI', 'We’ll send a UPI request or QR on WhatsApp'], ['card', 'Card / net banking', 'We’ll send a secure payment link'], ['cod', 'Cash on delivery', 'Pay when it arrives']].map(([v, n, d], i) => `<label class="pay"><input type="radio" name="pay" value="${v}"${(f.pay || 'upi') === v ? ' checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}
+        ${[
+          ...(API && S.razorpayEnabled ? [['razorpay', 'Pay online (Razorpay)', 'UPI, cards, net banking & wallets — instant confirmation']] : []),
+          ['upi', 'UPI on WhatsApp', 'We’ll send a UPI request or QR on WhatsApp'],
+          ['card', 'Card / net banking link', 'We’ll send a secure payment link'],
+          ['cod', 'Cash on delivery', 'Pay when it arrives']
+        ].map(([v, n, d]) => {
+          const defPay = (API && S.razorpayEnabled) ? 'razorpay' : 'upi';
+          const checked = (f.pay || defPay) === v;
+          return `<label class="pay"><input type="radio" name="pay" value="${v}"${checked ? ' checked' : ''}><span><b>${n}</b><small>${d}</small></span></label>`;
+        }).join('')}
       </fieldset>
       <label class="note-field">Anything else? <small>optional</small><textarea name="extra" rows="2" placeholder="Colour preference, surprise instructions…">${esc(f.extra)}</textarea></label>
       <p class="form-error" data-error hidden></p>
-      <button class="btn btn-sage full big" type="submit"><svg viewBox="0 0 32 32" class="wa-ico"><path d="M16 4a12 12 0 0 0-10.3 18.1L4 28l6.1-1.6A12 12 0 1 0 16 4Z"/></svg> Place order on WhatsApp · ${fmt(t.total)}</button>
-      <p class="fine center">Your order opens in WhatsApp with everything filled in. Send it, and we’ll confirm stock, delivery and payment. By placing it you agree to our <a href="#/terms">Terms</a>, <a href="#/returns">Returns</a> and <a href="#/privacy">Privacy</a> policies.</p>
+      <button class="btn btn-sage full big" type="submit" data-co-submit>${(API && S.razorpayEnabled && (f.pay || 'razorpay') === 'razorpay') ? `Pay securely with Razorpay · ${fmt(t.total)}` : `<svg viewBox="0 0 32 32" class="wa-ico"><path d="M16 4a12 12 0 0 0-10.3 18.1L4 28l6.1-1.6A12 12 0 1 0 16 4Z"/></svg> Place order on WhatsApp · ${fmt(t.total)}`}</button>
+      <p class="fine center" data-co-hint>${(API && S.razorpayEnabled && (f.pay || 'razorpay') === 'razorpay') ? 'You’ll complete your payment securely in Razorpay. ' : 'Your order opens in WhatsApp with everything filled in. Send it, and we’ll confirm stock, delivery and payment. '}By placing it you agree to our <a href="#/terms">Terms</a>, <a href="#/returns">Returns</a> and <a href="#/privacy">Privacy</a> policies.</p>
     </form>
     <aside class="co-summary">
       <p class="eyebrow-sm">Order summary</p>
@@ -970,12 +1023,13 @@ function viewCheckout() {
       <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">Apply</button></form>
       ${t.couponMsg ? `<p class="fine warn">${t.couponMsg}</p>` : ''}
       <div class="sum">
-        <p><span>Subtotal</span><b>${fmt(t.subtotal)}</b></p>
+        <p><span>Product subtotal</span><b>${fmt(t.subtotal)}</b></p>
         ${t.discount ? `<p class="save"><span>${esc(t.discountLabel)}</span><b>− ${fmt(t.discount)}</b></p>` : ''}
         ${t.wrap ? `<p><span>Gift wrap</span><b>${fmt(t.wrap)}</b></p>` : ''}
-        <p><span>Shipping</span><b>${t.shipping ? fmt(t.shipping) : 'Free'}</b></p>
+        <p><span>Delivery charge</span><b>${t.shipping ? fmt(t.shipping) : 'FREE'}</b></p>
         <p class="sum-total"><span>Total</span><b>${fmt(t.total)}</b></p>
       </div>
+      <p class="fine" style="margin:8px 0 0;">${t.subtotal >= (S.freeShippingAt ?? 1000) ? 'Congratulations! You qualify for FREE delivery.' : `Add ${fmt(Math.max(0, (S.freeShippingAt ?? 1000) - t.subtotal))} more to get FREE delivery.`}</p>
       <ul class="pdp-perks"><li>✧ Free handwritten note</li><li>✧ Packed by hand</li><li>✧ Order confirmed personally on WhatsApp</li></ul>
     </aside>
   </section>`;
@@ -983,7 +1037,20 @@ function viewCheckout() {
 function bindCheckout() {
   const form = $('[data-form="checkout"]'); if (!form) return;
   const keep = () => { state.form = Object.fromEntries(new FormData(form)); state.form.isGift = form.isGift.checked; save(); };
-  form.addEventListener('input', keep);
+  const syncPayBtn = () => {
+    const btn = $('[data-co-submit]', form), hint = $('[data-co-hint]', form), t = totals();
+    const isRzp = API && S.razorpayEnabled && (form.pay?.value === 'razorpay');
+    if (btn && !btn.disabled) {
+      btn.innerHTML = isRzp
+        ? `Pay securely with Razorpay · ${fmt(t.total)}`
+        : `<svg viewBox="0 0 32 32" class="wa-ico"><path d="M16 4a12 12 0 0 0-10.3 18.1L4 28l6.1-1.6A12 12 0 1 0 16 4Z"/></svg> Place order on WhatsApp · ${fmt(t.total)}`;
+    }
+    if (hint) {
+      hint.innerHTML = (isRzp ? 'You’ll complete your payment securely in Razorpay. ' : 'Your order opens in WhatsApp with everything filled in. Send it, and we’ll confirm stock, delivery and payment. ') +
+        'By placing it you agree to our <a href="#/terms">Terms</a>, <a href="#/returns">Returns</a> and <a href="#/privacy">Privacy</a> policies.';
+    }
+  };
+  form.addEventListener('input', () => { keep(); syncPayBtn(); });
   form.isGift.addEventListener('change', () => { $('.gift-only').hidden = !form.isGift.checked; });
   form.addEventListener('submit', e => {
     e.preventDefault(); keep();
@@ -996,6 +1063,7 @@ function bindCheckout() {
     if (!/^[1-9]\d{5}$/.test(f.pin || '')) problems.push('a 6-digit pincode');
     if (problems.length) { err.hidden = false; err.textContent = 'Please add ' + problems.join(', ') + '.'; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     err.hidden = true;
+    if (API && S.razorpayEnabled && f.pay === 'razorpay') return placeRazorpayOrder(f, err, form);
     if (API) return placeOrder(f, err, form);
     const t = totals(), id = 'HBH-' + Date.now().toString(36).slice(-5).toUpperCase();
     const pay = { upi: 'UPI', card: 'Card / net banking link', cod: 'Cash on delivery' }[f.pay || 'upi'];
@@ -1009,6 +1077,83 @@ function bindCheckout() {
     window.open(waLink(msg), '_blank', 'noopener');
     location.hash = '#/order';
   });
+}
+function loadRazorpayScript() {
+  if (window.Razorpay) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Could not load Razorpay checkout.'));
+    document.head.appendChild(s);
+  });
+}
+async function placeRazorpayOrder(f, err, form) {
+  const btn = form.querySelector('[type="submit"]');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Opening Razorpay…'; }
+  const stop = msg => {
+    if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
+    err.hidden = false; err.textContent = msg; err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  try { await loadRazorpayScript(); }
+  catch (e) { return stop(e.message || 'Could not load Razorpay. Please try again.'); }
+  let r;
+  try { r = await api('/payments/razorpay/order', { cart: state.cart, coupon: state.coupon, customer: f }); }
+  catch { return stop('We couldn’t reach the shop just now. Please check your connection and try again.'); }
+  if (!r.ok) {
+    if (r.status === 409) (r.data.stock || []).forEach(x => { const p = byId(x.id); if (p) p.stock = x.available; });
+    return stop(r.data.error || 'Something went wrong. Please try again.');
+  }
+  const o = r.data.order, rzp = r.data.razorpay;
+  let settled = false;
+  const rz = new window.Razorpay({
+    key: rzp.keyId,
+    amount: rzp.amount,
+    currency: rzp.currency || 'INR',
+    name: rzp.name || 'Handpicked by Harsha',
+    description: `Order ${o.id}`,
+    order_id: rzp.orderId,
+    prefill: {
+      name: f.name || '',
+      email: f.email || '',
+      contact: (f.phone || '').replace(/\D/g, '').slice(-10)
+    },
+    theme: { color: '#740E12' },
+    handler: async resp => {
+      settled = true;
+      if (btn) btn.textContent = 'Confirming payment…';
+      const vr = await api('/payments/razorpay/verify', {
+        orderId: o.id,
+        accessToken: o.token,
+        razorpay_order_id: resp.razorpay_order_id,
+        razorpay_payment_id: resp.razorpay_payment_id,
+        razorpay_signature: resp.razorpay_signature
+      }).catch(() => null);
+      if (!vr?.ok) return stop(vr?.data?.error || 'Payment verification failed. Please contact Harsha with your payment ID.');
+      const verified = vr.data.order;
+      state.lastOrder = { id: verified.id, token: verified.token || o.token, total: verified.total, msg: verified.message, name: f.name.split(' ')[0], at: verified.createdAt, items: verified.count, paid: true };
+      state.orders = [state.lastOrder, ...(state.orders || []).filter(x => x.id !== verified.id)].slice(0, 20);
+      state.cart = []; state.coupon = ''; synced = JSON.stringify([state.cart, state.wish, state.coupon]); save(); updateCounts(); renderCartDrawer();
+      verified.items.forEach(i => { const p = byId(i.productId); if (p && p.stock !== undefined && i.kind === 'product') p.stock -= i.qty; });
+      location.hash = '#/order';
+    },
+    modal: {
+      ondismiss: async () => {
+        if (settled) return;
+        await api('/payments/razorpay/cancel', { orderId: o.id, accessToken: o.token }).catch(() => {});
+        stop('Payment window closed — your bag is still saved. You can try again or choose another method.');
+      }
+    }
+  });
+  rz.on('payment.failed', async resp => {
+    if (settled) return;
+    settled = true;
+    await api('/payments/razorpay/cancel', { orderId: o.id, accessToken: o.token }).catch(() => {});
+    stop(resp?.error?.description || 'Payment failed. Please try again.');
+  });
+  rz.open();
 }
 async function placeOrder(f, err, form) {
   const btn = form.querySelector('[type="submit"]'); if (btn) { btn.disabled = true; btn.dataset.label ??= btn.textContent; btn.textContent = 'Placing your order…'; }
@@ -1063,10 +1208,10 @@ function viewOrder() {
     <span class="done-seal">♡</span>
     <p class="eyebrow">Order ${esc(o.id)}</p>
     <h1>Thank you, <em>${esc(o.name)}.</em></h1>
-    <p class="sec-sub">Your order opened in WhatsApp. Press send, and Harsha will confirm stock, delivery date and payment personally — usually within a few hours.</p>
+    <p class="sec-sub">${o.paid ? 'Your payment is confirmed! Harsha has received your order and will pack it with love.' : 'Your order opened in WhatsApp. Press send, and Harsha will confirm stock, delivery date and payment personally — usually within a few hours.'}</p>
     ${API && o.token !== undefined ? `<div class="order-live" data-live-order><p class="fine">Loading your order status…</p></div>${state.user ? '<p class="fine">You can follow this order any time from <a class="text-link" href="#/account">your account</a>.</p>' : ''}` : ''}
-    <div class="done-actions"><a class="btn btn-sage" href="${waLink(o.msg)}" target="_blank" rel="noopener">Open WhatsApp again</a><button class="btn-line" data-copy-order>Copy order details</button></div>
-    <ol class="done-steps"><li><b>1</b>Send the WhatsApp message</li><li><b>2</b>We confirm & share payment</li><li><b>3</b>Packed by hand, shipped in 48 hrs</li></ol>
+    <div class="done-actions"><a class="btn btn-sage" href="${waLink(o.msg)}" target="_blank" rel="noopener">${o.paid ? 'Message Harsha on WhatsApp' : 'Open WhatsApp again'}</a><button class="btn-line" data-copy-order>Copy order details</button></div>
+    <ol class="done-steps">${o.paid ? '<li><b>1</b>Payment confirmed online</li><li><b>2</b>Packed by hand with a note</li><li><b>3</b>Shipped within 48 hrs</li>' : '<li><b>1</b>Send the WhatsApp message</li><li><b>2</b>We confirm & share payment</li><li><b>3</b>Packed by hand, shipped in 48 hrs</li>'}</ol>
     <a class="text-link" href="#/shop">Continue shopping →</a>
   </section>`;
 }

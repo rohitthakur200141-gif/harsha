@@ -19,8 +19,8 @@ window.STORE = {
   // Google sign-in: paste your OAuth Client ID from Google Cloud Console (see README),
   // e.g. '1234567890-abc123.apps.googleusercontent.com'. Left empty, customers sign in with email.
   googleClientId: '',                // e.g. 'hello@handpickedbyharsha.in'
-  freeShippingAt: 799,
-  shippingFee: 79,
+  freeShippingAt: 1000,
+  shippingFee: 100,
   freeGiftAt: 1499,
   freeGiftId: 'satin-set',
   giftWrapFee: 49,
@@ -90,12 +90,12 @@ window.RECIPIENTS = [
 
 /* "Customise a hamper for…" tiles near the top of the homepage → open the gift builder for that person */
 window.CUSTOMISE = [
-  { id: 'her', name: 'For Her', line: 'For every woman you love', img: 'photo-1716504627981-22728cb2d2e2', options: [
+  { id: 'her', name: 'For Her', line: 'For every woman you love', img: 'assets/people/bride.jpg', options: [
     { name: 'Girlfriend', for: 'girlfriend' }, { name: 'Wife', for: 'wife' }, { name: 'Best friend', for: 'friend-f' },
     { name: 'Female friend', for: 'friend-f' }, { name: 'Sister', for: 'sister' }, { name: 'Mother', for: 'mother' },
     { name: 'Bride', for: 'bride', occ: 'wedding' }, { name: 'Bridesmaid', for: 'bridesmaid', occ: 'wedding' }, { name: 'Myself', for: 'self' }
   ] },
-  { id: 'him', name: 'For Him', line: 'For the men who matter', img: 'photo-1728234167039-dba3cf55b479', options: [
+  { id: 'him', name: 'For Him', line: 'For the men who matter', img: 'assets/people/groom.jpg', options: [
     { name: 'Boyfriend', for: 'boyfriend' }, { name: 'Husband', for: 'husband' }, { name: 'Best friend', for: 'friend-m' },
     { name: 'Male friend', for: 'friend-m' }, { name: 'Brother', for: 'brother' }, { name: 'Father', for: 'father' },
     { name: 'Groom', for: 'groom', occ: 'wedding' }, { name: 'Myself', for: 'self' }

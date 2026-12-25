@@ -600,11 +600,29 @@ function tiltRevolve() {
 }
 
 /* =================== SHOP =================== */
+function subMatches(cat, sub) {
+  const tree = (window.SUBCATEGORIES && window.SUBCATEGORIES[cat]) || [];
+  const norm = s => String(s || '').trim().toLowerCase();
+  const target = norm(sub);
+  for (const node of tree) {
+    if (norm(node.name) === target) {
+      return new Set([target, ...(node.children || []).map(norm)]);
+    }
+    if ((node.children || []).some(c => norm(c) === target)) {
+      return new Set([target]);
+    }
+  }
+  return new Set([target]);
+}
 function filterProducts(q) {
   let list = P.slice();
-  const cat = q.get('cat'), who = q.get('for'), occ = q.get('occ'), budget = q.get('budget'), term = (q.get('q') || '').toLowerCase();
+  const cat = q.get('cat'), sub = q.get('sub'), who = q.get('for'), occ = q.get('occ'), budget = q.get('budget'), term = (q.get('q') || '').toLowerCase();
   if (cat) list = list.filter(p => p.cat === cat);
   else if (!q.get('addons')) list = list.filter(p => !p.addon || cat === 'add-ons');
+  if (sub) {
+    const allowed = subMatches(cat, sub);
+    list = list.filter(p => allowed.has(String(p.sub || '').trim().toLowerCase()));
+  }
   if (who) list = list.filter(p => suits(p, who) || (who === 'her' && p.for.some(f => ['girlfriend', 'wife', 'sister', 'mother', 'friend-f'].includes(f))) || (who === 'him' && p.for.some(f => ['boyfriend', 'husband', 'brother', 'father', 'friend-m'].includes(f))));
   if (occ) list = list.filter(p => p.occ.includes(occ));
   if (budget) { const b = window.BUDGETS.find(x => x.id === budget); if (b) list = list.filter(p => (b.max ? p.price <= b.max : true) && (b.min ? p.price >= b.min : true)); }
@@ -640,7 +658,30 @@ function viewShop(q) {
   const list = filterProducts(q);
   const [eb, title] = shopTitle(q);
   const opt = (name, items, label) => `<fieldset><legend>${label}</legend>${items.map(([v, t]) => `<label class="check"><input type="radio" name="${name}" value="${v}"${(q.get(name) || '') === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
-  const active = ['cat', 'for', 'occ', 'budget', 'sale', 'q'].filter(k => q.get(k));
+  const active = ['cat', 'sub', 'for', 'occ', 'budget', 'sale', 'q'].filter(k => q.get(k));
+  const curCat = q.get('cat') || '', curSub = q.get('sub') || '';
+  const subTree = (window.SUBCATEGORIES && curCat && window.SUBCATEGORIES[curCat]) || [];
+  const norm = s => String(s || '').trim().toLowerCase();
+  const activeParent = subTree.find(n => norm(n.name) === norm(curSub) || (n.children || []).some(c => norm(c) === norm(curSub)));
+  const childSubs = activeParent?.children || [];
+  const subHref = val => {
+    const nq = new URLSearchParams(q.toString());
+    if (val) nq.set('sub', val); else nq.delete('sub');
+    return '#/shop' + (nq.toString() ? '?' + nq : '');
+  };
+  const subBar = subTree.length ? `
+    <div class="chip-row wrap" style="margin-bottom:10px;" aria-label="Subcategories">
+      <a class="chip${!curSub ? ' on' : ''}" href="${subHref('')}" style="padding:5px 11px;font-size:12px;">All ${esc(window.CATEGORIES.find(c => c.id === curCat)?.name || '')}</a>
+      ${subTree.map(n => {
+        const isOn = activeParent && norm(activeParent.name) === norm(n.name);
+        return `<a class="chip${isOn ? ' on' : ''}" href="${subHref(n.name)}" style="padding:5px 11px;font-size:12px;">${esc(n.name)}</a>`;
+      }).join('')}
+    </div>
+    ${childSubs.length ? `<div class="chip-row wrap" style="margin-bottom:14px;" aria-label="More options">
+      <a class="chip${norm(curSub) === norm(activeParent.name) ? ' on' : ''}" href="${subHref(activeParent.name)}" style="padding:4px 10px;font-size:11.5px;">All ${esc(activeParent.name)}</a>
+      ${childSubs.map(ch => `<a class="chip${norm(curSub) === norm(ch) ? ' on' : ''}" href="${subHref(ch)}" style="padding:4px 10px;font-size:11.5px;">${esc(ch)}</a>`).join('')}
+    </div>` : ''}
+  ` : '';
   return `
   <section class="page-head">
     <nav class="crumbs"><a href="#/">Home</a><span>/</span><a href="#/shop">Shop</a>${title !== 'Shop all gifts' ? `<span>/</span><b>${title}</b>` : ''}</nav>
@@ -651,6 +692,7 @@ function viewShop(q) {
       <div class="filters-head"><b>Filter</b><button class="icon-btn filters-close" data-filters-close aria-label="Close filters"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
       <form data-form="filters">
         ${opt('cat', [['', 'All categories'], ...window.CATEGORIES.map(c => [c.id, c.name])], 'Category')}
+        ${subTree.length ? opt('sub', [['', 'All subcategories'], ...subTree.flatMap(n => [[n.name, n.name], ...(n.children || []).map(ch => [ch, '— ' + ch])])], 'Subcategory') : ''}
         ${opt('for', [['', 'Anyone'], ['her', 'For her'], ['him', 'For him'], ...window.RECIPIENTS.slice(0, 8).map(r => [r.id, r.name]), ['bride', 'Bride'], ['groom', 'Groom'], ['couple', 'Couple'], ['kids', 'Kids']], 'Who it’s for')}
         ${opt('occ', [['', 'Any occasion'], ...window.OCCASIONS.map(o => [o.id, o.name])], 'Occasion')}
         ${opt('budget', [['', 'Any budget'], ...window.BUDGETS.map(b => [b.id, b.name])], 'Budget')}
@@ -665,6 +707,7 @@ function viewShop(q) {
         <label class="sort">Sort by<select data-sort><option value="featured">Featured</option><option value="new">New in</option><option value="discount">Biggest discount</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label>
       </div>
       ${active.length ? `<div class="active-chips">${active.map(k => `<button class="chip on" data-unset="${k}">${esc(chipLabel(k, q.get(k)))} ×</button>`).join('')}</div>` : ''}
+      ${subBar}
       ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : `<div class="empty"><p class="eyebrow">Nothing here just yet</p><h2>Let us find it <em>for you.</em></h2><p>Try a different filter, or tell us what you have in mind — we love a gifting challenge.</p><a class="btn btn-sage" data-wa="Hi Harsha! I’m looking for a gift and couldn’t find it on the site." target="_blank" rel="noopener">Ask on WhatsApp</a></div>`}
       <p class="fine center">Prices include taxes. Free shipping above ${fmt(S.freeShippingAt)}.</p>
     </div>
@@ -672,6 +715,7 @@ function viewShop(q) {
 }
 function chipLabel(k, v) {
   if (k === 'cat') return window.CATEGORIES.find(c => c.id === v)?.name || v;
+  if (k === 'sub') return v;
   if (k === 'for') return v === 'her' ? 'For her' : v === 'him' ? 'For him' : [...window.RECIPIENTS, ...window.WEDDING].find(r => r.id === v)?.name || v;
   if (k === 'occ') return window.OCCASIONS.find(o => o.id === v)?.name || v;
   if (k === 'budget') return window.BUDGETS.find(b => b.id === v)?.name || v;
@@ -685,6 +729,7 @@ function bindShop() {
   form?.addEventListener('change', () => {
     const fd = new FormData(form), nq = new URLSearchParams();
     for (const [k, v] of fd) if (v) nq.set(k, v);
+    if ((nq.get('cat') || '') !== (q.get('cat') || '')) nq.delete('sub');
     if (q.get('sort')) nq.set('sort', q.get('sort'));
     if (q.get('q')) nq.set('q', q.get('q'));
     location.hash = '#/shop' + (nq.toString() ? '?' + nq : '');
@@ -785,9 +830,9 @@ const PACKS = [
   { id: 'pouch', name: 'Satin pouch', price: 0, line: 'Soft drawstring, for small gifts' }
 ];
 const RIBBONS = [['olive', 'Olive', '#6e7a4c'], ['champagne', 'Champagne', '#d8c39a'], ['blush', 'Blush', '#e7c3c0'], ['ivory', 'Ivory', '#f6efe0']];
-let build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
+let build = { step: 1, for: '', label: '', occ: '', budget: '', cat: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
 function viewBuild(q) {
-  if (q.get('for') || q.get('occ') || q.get('budget')) { build = { ...build, label: q.get('for') ? (q.get('as') || '') : build.label, for: q.get('for') || build.for, occ: q.get('occ') || (q.get('for') && q.get('for') !== build.for ? '' : build.occ), budget: q.get('budget') || build.budget, step: 2 }; }
+  if (q.get('for') || q.get('occ') || q.get('budget')) { build = { ...build, label: q.get('for') ? (q.get('as') || '') : build.label, for: q.get('for') || build.for, occ: q.get('occ') || (q.get('for') && q.get('for') !== build.for ? '' : build.occ), budget: q.get('budget') || build.budget, cat: '', step: 2 }; }
   return `<section class="page-head build-head"><p class="eyebrow">The personal touch</p><h1>A box full of <em>you.</em></h1><p class="sec-sub">Choose the person, pick their favourites, and we’ll wrap it all up by hand.</p></section>
   <section class="builder"><div data-render="builder">${builderStep()}</div><aside class="build-summary" data-render="build-summary">${buildSummary()}</aside></section>`;
 }
@@ -796,9 +841,10 @@ const suits = (p, who) => who === 'pair' ? forCouple(p) : who === 'corporate' ? 
 function buildCandidates() {
   const b = window.BUDGETS.find(x => x.id === build.budget);
   let list = P.filter(p => !p.addon);
-  if (build.for) { const f = list.filter(p => suits(p, build.for)); if (f.length >= 3) list = f; }
-  if (build.occ) { const f = list.filter(p => p.occ.includes(build.occ)); if (f.length >= 3) list = f; }
+  if (build.for) { const f = list.filter(p => suits(p, build.for)); if (build.cat || f.length >= 3) list = f; }
+  if (build.cat) list = list.filter(p => p.cat === build.cat);
   if (b?.max) list = list.filter(p => p.price <= b.max);
+  if (build.occ) { const f = list.filter(p => p.occ.includes(build.occ)); if (f.length >= (build.cat ? 1 : 3)) list = f; }
   return list.sort((a, b2) => (a.cat === 'hampers') - (b2.cat === 'hampers') || a.price - b2.price);
 }
 function buildPrice() {
@@ -818,9 +864,11 @@ function builderStep() {
     </div>`;
   if (build.step === 2) {
     const list = buildCandidates();
+    const catChips = `<div class="chip-row wrap" style="margin-bottom:14px;" aria-label="Filter by category"><button type="button" class="chip${!build.cat ? ' on' : ''}" data-bcat="" style="padding:5px 11px;font-size:12px;">All</button>${window.CATEGORIES.map(c => `<button type="button" class="chip${build.cat === c.id ? ' on' : ''}" data-bcat="${c.id}" style="padding:5px 11px;font-size:12px;">${esc(c.name)}</button>`).join('')}</div>`;
     return bar + `<div class="build-card">
+      ${catChips}
       <h2>Choose their <em>favourites.</em></h2><p class="sec-sub">Tap to add or remove. Mix as many as you like.</p>
-      <div class="pick-grid">${list.map(p => `<button class="pick${build.items.includes(p.id) ? ' on' : ''}" data-pick="${p.id}" aria-pressed="${build.items.includes(p.id)}">${media(p)}<span><b>${esc(p.name)}</b><small>${fmt(p.price)}</small></span><i>✓</i></button>`).join('') || '<p>No matches for this budget — try a higher one.</p>'}</div>
+      <div class="pick-grid">${list.map(p => `<button class="pick${build.items.includes(p.id) ? ' on' : ''}" data-pick="${p.id}" aria-pressed="${build.items.includes(p.id)}">${media(p)}<span><b>${esc(p.name)}</b><small>${fmt(p.price)}</small></span><i>✓</i></button>`).join('') || '<p>No matches for this category or budget — try another.</p>'}</div>
       <div class="build-nav"><button class="btn-line" data-bstep="1">← Back</button><button class="btn btn-sage" data-bstep="3"${build.items.length ? '' : ' disabled'}>Box & note →</button></div>
     </div>`;
   }
@@ -855,14 +903,15 @@ function rerenderBuild() { const a = $('[data-render="builder"]'), s = $('[data-
 function bindBuilder() {
   const root = $('.builder'); if (!root) return;
   root.addEventListener('click', e => {
-    const b = e.target.closest('[data-b]'), pick = e.target.closest('[data-pick]'), st = e.target.closest('[data-bstep]');
+    const b = e.target.closest('[data-b]'), bcat = e.target.closest('[data-bcat]'), pick = e.target.closest('[data-pick]'), st = e.target.closest('[data-bstep]');
     if (b) { if (b.dataset.b === 'for') build.label = ''; build[b.dataset.b] = build[b.dataset.b] === b.dataset.v && b.dataset.b !== 'pack' && b.dataset.b !== 'ribbon' ? '' : b.dataset.v; rerenderBuild(); }
+    if (bcat) { build.cat = build.cat === bcat.dataset.bcat ? '' : bcat.dataset.bcat; rerenderBuild(); }
     if (pick) { const id = pick.dataset.pick; build.items = build.items.includes(id) ? build.items.filter(x => x !== id) : [...build.items, id]; rerenderBuild(); }
     if (st && !st.disabled) { build.step = +st.dataset.bstep; rerenderBuild(); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     if (e.target.closest('[data-addbox]')) {
       const items = build.items.slice();
       addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildPrice() });
-      build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
+      build = { step: 1, for: '', label: '', occ: '', budget: '', cat: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '' };
       rerenderBuild(); toast('Your custom box is in the bag ♡');
     }
   });

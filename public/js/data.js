@@ -65,14 +65,45 @@ window.VIDEOS = {
 window.CATEGORIES = [
   { id: 'jewellery', name: 'Jewellery', line: 'Little treasures', img: 'photo-1786052337650-9e1c0dd01f5e' },
   { id: 'hampers', name: 'Hampers', line: 'All wrapped in love', img: 'photo-1592903297149-37fb25202dfa' },
-  { id: 'perfume', name: 'Perfume', line: 'Beautiful memories', img: 'photo-1622618991746-fe6004db3a47' },
+  { id: 'perfume', name: 'Perfumes & Fragrances', line: 'Beautiful memories', img: 'photo-1622618991746-fe6004db3a47' },
   { id: 'bags', name: 'Bags & wallets', line: 'Everyday lovely', img: 'photo-1691480150204-66dd1eb77391' },
-  { id: 'cosmetics', name: 'Cosmetics', line: 'A touch of pretty', img: 'photo-1773372238338-f26460145162' },
+  { id: 'cosmetics', name: 'Cosmetics & Makeup', line: 'A touch of pretty', img: 'photo-1773372238338-f26460145162' },
   { id: 'accessories', name: 'Accessories', line: 'Finishing touches', img: 'photo-1788079961873-e1663ddf5ec0' },
   { id: 'soft-toys', name: 'Soft toys', line: 'Little cuddle friends', img: 'photo-1652501595862-1d06fe543544' },
   { id: 'candles', name: 'Candles', line: 'A warm little glow', img: 'photo-1612293905607-b003de9e54fb' },
   { id: 'add-ons', name: 'Cute add-ons', line: 'Cards, posies & boxes', img: 'photo-1786907516173-4528b9c70881' }
 ];
+
+window.SUBCATEGORIES = {
+  jewellery: [
+    { name: 'Necklaces' },
+    { name: 'Daily wear Chains' },
+    { name: 'Rings' },
+    { name: 'Earrings', children: ['Daily Wear Earrings', 'Western Earrings', 'Traditional Earrings', 'Party Wear Earrings'] },
+    { name: 'Ear Cuffs' },
+    { name: 'Mangalsutra', children: ['Long Mangalsutra', 'Short Mangalsutra'] },
+    { name: 'Nath (Traditional Nose Rings)' },
+    { name: 'Anklets' },
+    { name: 'Bracelets and Kada' },
+    { name: 'Bangles' },
+    { name: 'Kamarbelts' },
+    { name: 'Other Fashion Jewellery' },
+    { name: 'Sari Pin' }
+  ],
+  cosmetics: [
+    { name: 'Eye Makeup', children: ['Kajal', 'Eyeliners', 'Mascara', 'Eyeshadow Palettes', 'Eyebrow Pencil', 'Eye Makeup Essentials'] },
+    { name: 'Lip Makeup', children: ['Lipsticks Matt', 'Liquid Lipsticks', 'Lip Gloss', 'Lip Liners', 'Lip Balm'] },
+    { name: 'Face Makeup', children: ['Foundations', 'BB Cream', 'Strobe Cream', 'Compact Powders', 'Blush', 'Highlighters', 'Primers', 'Makeup Setting Sprays'] },
+    { name: 'Nail Care & Nail Art', children: ['Nail Paints', 'Press-on Nails'] },
+    { name: 'Skincare', children: ['Sunscreens', 'Face Creams', 'Moisturisers', 'Face Serums', 'Face Wash', 'Skincare Essentials', 'Moisturer'] }
+  ],
+  perfume: [
+    { name: 'Perfumes' },
+    { name: 'Deo' },
+    { name: 'Body Wash' },
+    { name: 'Mini Perfume Sets' }
+  ]
+};
 
 window.RECIPIENTS = [
   { id: 'girlfriend', name: 'Girlfriend', img: 'photo-1768289222368-62cbdfe7d5f5' },
@@ -156,7 +187,7 @@ window.PRODUCTS = [
     details: ['7–8 mm shell pearls', '17" length, box clasp', 'Hand-knotted between pearls', 'Velvet pouch + gift box'] },
   { id: 'heart-charm', name: 'Heart Charm Necklace', cat: 'jewellery', sub: 'Necklaces', img: 'photo-1761210875101-1273b9ae5600',
     price: 699, mrp: 899, badge: 'new', tag: 'Little love note', stock: 20,
-    for: ['girlfriend', 'sister', 'friend-f', 'kids', 'self'], occ: ['birthday', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'kids', 'self'], occ: ['birthday', 'just-because'],
     desc: 'A polished gold-tone heart with tiny charm beads. Sweet, playful and made for everyday layering.',
     details: ['Gold-tone brass', '16" chain + 2" extender', 'Heart 1.6 cm', 'Gift boxed'] },
   { id: 'rose-solitaire', name: 'Rose Gold Solitaire Pendant', cat: 'jewellery', sub: 'Necklaces', img: 'photo-1763256614589-199db7a3bd51',
@@ -171,12 +202,12 @@ window.PRODUCTS = [
     details: ['8 mm pearls', 'Push-back closure', 'Hypoallergenic posts', 'Gift boxed'] },
   { id: 'pearl-drops', name: 'Seashell Pearl Drops', cat: 'jewellery', sub: 'Earrings', img: 'photo-1748679451184-97ddab571605', alt: 'photo-1623303179820-de8ec58b03dc',
     price: 649, mrp: 849, badge: 'new', tag: 'Ocean-kissed', stock: 12,
-    for: ['girlfriend', 'sister', 'friend-f', 'bridesmaid', 'self'], occ: ['birthday', 'wedding', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'bridesmaid', 'self'], occ: ['birthday', 'wedding', 'just-because'],
     desc: 'Sculpted gold-tone drops finished with a lustrous pearl. Light enough for all day, pretty enough for every photo.',
     details: ['Length 3.5 cm', 'Push-back closure', 'Hypoallergenic', 'Gift boxed'] },
   { id: 'star-earrings', name: 'Starlight Earrings', cat: 'jewellery', sub: 'Earrings', img: 'photo-1583167616102-d8d4b7d02c6c',
     price: 599, mrp: 799, badge: null, tag: 'Playful shine', stock: 16,
-    for: ['girlfriend', 'sister', 'friend-f', 'kids', 'self'], occ: ['birthday', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'kids', 'self'], occ: ['birthday', 'just-because'],
     desc: 'Star and diamond-shaped outlines in polished gold tone, finished with tiny pearls.',
     details: ['Gold-tone alloy', 'Hook closure', 'Lightweight', 'Gift boxed'] },
   { id: 'golden-curve', name: 'Golden Curve Bangle', cat: 'jewellery', sub: 'Bangles & bracelets', img: 'photo-1655707063092-5c4509de41b8', alt: 'photo-1740567177735-b3a751eb3891',
@@ -206,7 +237,7 @@ window.PRODUCTS = [
     details: ['AAA cubic zirconia, 7 mm', '925 sterling silver, rhodium plated', 'Sizes 5–9 (tell us on WhatsApp)', 'Velvet ring box'] },
   { id: 'stacking-rings', name: 'Stacking Ring Set', cat: 'jewellery', sub: 'Rings', img: 'photo-1684616289806-caa847f47f0e',
     price: 799, mrp: 999, badge: null, tag: 'Set of 3', stock: 12,
-    for: ['girlfriend', 'sister', 'friend-f', 'self'], occ: ['birthday', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'self'], occ: ['birthday', 'just-because'],
     desc: 'Three slim rings — plain, twisted and stone-set — to wear together or apart.',
     details: ['Set of 3', 'Gold-tone & silver-tone', 'Sizes 6, 7, 8', 'Gift pouch'] },
 
@@ -235,7 +266,7 @@ window.PRODUCTS = [
     details: ['Vegan leather', '30 × 22 × 12 cm', 'Detachable shoulder strap', 'Zip top, two inner pockets'] },
   { id: 'blush-mini', name: 'Blush Mini Bag', cat: 'bags', sub: 'Mini bags', img: 'photo-1681747685985-a401c271156c',
     price: 1299, mrp: 1699, badge: 'new', tag: 'Pretty in pink', stock: 9,
-    for: ['girlfriend', 'sister', 'friend-f', 'self'], occ: ['birthday', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'self'], occ: ['birthday', 'just-because'],
     desc: 'A soft blush mini bag with a gold-tone clasp — just big enough for a phone, keys and a lipstick.',
     details: ['Vegan leather', '19 × 13 × 7 cm', 'Crossbody strap', 'Magnetic clasp'] },
   { id: 'heritage-wallet', name: 'Heritage Leather Wallet', cat: 'bags', sub: 'Wallets · for him', img: 'photo-1624538000860-24716b9050f2', alt: 'photo-1620109176813-e91290f6c795',
@@ -252,26 +283,26 @@ window.PRODUCTS = [
     details: ['3 × 3.5 g', 'Satin finish', 'Cruelty free', 'Vitamin E enriched'] },
   { id: 'glow-compact', name: 'Golden Glow Compact', cat: 'cosmetics', sub: 'Highlighter', img: 'photo-1737015601064-9fa5d860ccb8',
     price: 549, mrp: 699, badge: null, tag: 'Lit from within', stock: 21,
-    for: ['girlfriend', 'sister', 'friend-f', 'bridesmaid', 'self'], occ: ['birthday', 'wedding', 'just-because'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'bridesmaid', 'self'], occ: ['birthday', 'wedding', 'just-because'],
     desc: 'A finely milled champagne highlighter in a mirrored compact. A sweep on the cheekbones and you glow.',
     details: ['8 g', 'Shade: Champagne', 'Mirror inside', 'Cruelty free'] },
   { id: 'brush-set', name: 'Rose Brush Set', cat: 'cosmetics', sub: 'Tools', img: 'photo-1596462502278-27bfdc403348',
     price: 899, mrp: 1199, badge: null, tag: 'Soft as a petal', stock: 10,
-    for: ['girlfriend', 'sister', 'friend-f', 'bride', 'self'], occ: ['birthday', 'wedding'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'bride', 'self'], occ: ['birthday', 'wedding'],
     desc: 'Seven ultra-soft synthetic brushes with rose-gold ferrules, from foundation to liner.',
     details: ['7 brushes', 'Vegan bristles', 'Rose-gold ferrules', 'Travel pouch'] },
 
   // ---------- Accessories ----------
   { id: 'satin-set', name: 'Gold Satin Scrunchie Set', cat: 'accessories', sub: 'Hair', img: 'photo-1788079961873-e1663ddf5ec0', alt: 'photo-1788079962935-56e2bbebaabb',
     price: 349, mrp: 449, badge: null, tag: 'Finishing touches', stock: 40,
-    for: ['girlfriend', 'sister', 'friend-f', 'bridesmaid', 'self', 'kids'], occ: ['birthday', 'just-because', 'wedding'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'bridesmaid', 'self', 'kids'], occ: ['birthday', 'just-because', 'wedding'],
     desc: 'Plump gold satin scrunchies — one plain, one with tiny sparkles. Gentle on hair, pretty in every photo.',
     details: ['Set of 2', 'Satin with soft elastic', 'No-crease hold', 'Free with orders above ₹1,499'] },
 
   // ---------- Soft toys ----------
   { id: 'olive-teddy', name: 'Olive the Teddy', cat: 'soft-toys', sub: 'Cuddle friends', img: 'photo-1652501595862-1d06fe543544',
     price: 699, mrp: 899, badge: 'best', tag: 'Little cuddle friend', stock: 14,
-    for: ['girlfriend', 'kids', 'sister', 'friend-f'], occ: ['birthday', 'just-because'],
+    for: ['girlfriend', 'wife', 'kids', 'sister', 'friend-f'], occ: ['birthday', 'just-because'],
     desc: 'A super-soft caramel teddy with an olive satin bow. Ready for hugs from day one.',
     details: ['Height 30 cm', 'Ultra-soft plush', 'Safe for ages 3+', 'Surface washable'] },
   { id: 'cocoa-bear', name: 'Cocoa Bear', cat: 'soft-toys', sub: 'Cuddle friends', img: 'photo-1556012018-50c5c0da73bf',
@@ -281,7 +312,7 @@ window.PRODUCTS = [
     details: ['Height 40 cm', 'Ultra-soft plush', 'Safe for ages 3+', 'Surface washable'] },
   { id: 'cloud-bunny', name: 'Cloud Bunny', cat: 'soft-toys', sub: 'Cuddle friends', img: 'photo-1652636347412-46f47856f540',
     price: 749, mrp: 949, badge: 'new', tag: 'Softest friend', stock: 11,
-    for: ['kids', 'girlfriend', 'sister'], occ: ['birthday', 'just-because'],
+    for: ['kids', 'girlfriend', 'wife', 'sister'], occ: ['birthday', 'just-because'],
     desc: 'A cloud-soft ivory bunny with floppy ears. The softest thing you will hold today.',
     details: ['Height 32 cm', 'Ultra-soft plush', 'Safe for ages 0+', 'Machine washable (gentle)'] },
 
@@ -340,7 +371,7 @@ window.PRODUCTS = [
     includes: ['Pearl & gold clasp bracelet', 'Rose gold solitaire pendant', 'White Musk 50 ml', 'Wax-sealed rigid box'] },
   { id: 'blush-ribbon-box', name: 'The Blush Ribbon Box', cat: 'hampers', sub: 'Just because', img: 'photo-1513201099705-a9746e1e201f',
     price: 1299, mrp: 1599, badge: null, tag: 'Little & lovely', stock: 15,
-    for: ['girlfriend', 'sister', 'friend-f', 'mother'], occ: ['just-because', 'birthday'],
+    for: ['girlfriend', 'wife', 'sister', 'friend-f', 'mother'], occ: ['just-because', 'birthday'],
     desc: 'A kraft box with a pink ribbon holding a lip trio, a satin scrunchie set and a small candle.',
     includes: ['Petal Lip Trio', 'Gold satin scrunchie set', 'Mini candle', 'Kraft box & ribbon'] },
 

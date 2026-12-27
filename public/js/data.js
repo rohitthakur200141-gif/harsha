@@ -96,7 +96,7 @@ window.CUSTOMISE = [
     { name: 'Female friend', for: 'friend-f' }, { name: 'Sister', for: 'sister' }, { name: 'Mother', for: 'mother' },
     { name: 'Bride', for: 'bride', occ: 'wedding' }, { name: 'Bridesmaid', for: 'bridesmaid', occ: 'wedding' }, { name: 'Myself', for: 'self' }
   ] },
-  { id: 'him', name: 'For Him', line: 'For the men who matter', img: 'photo-1728234167039-dba3cf55b479', options: [
+  { id: 'him', name: 'For Him', line: 'For the men who matter', img: 'assets/people/for-him.jpg', options: [
     { name: 'Boyfriend', for: 'boyfriend' }, { name: 'Husband', for: 'husband' }, { name: 'Best friend', for: 'friend-m' },
     { name: 'Male friend', for: 'friend-m' }, { name: 'Brother', for: 'brother' }, { name: 'Father', for: 'father' },
     { name: 'Groom', for: 'groom', occ: 'wedding' }, { name: 'Myself', for: 'self' }

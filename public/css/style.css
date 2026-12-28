@@ -93,10 +93,10 @@ body.scrolled .site-header{box-shadow:0 6px 24px #6f613e12}
 .header-actions{display:flex;gap:2px}
 .menu-btn{display:none}
 .has-mega{position:static}
-.mega{position:absolute;left:0;right:0;top:100%;background:var(--ivory);border-bottom:1px solid var(--line);box-shadow:0 30px 50px #6f613e18;padding:34px var(--gut) 40px;display:grid;grid-template-columns:repeat(4,1fr) 1.3fr;gap:32px;opacity:0;visibility:hidden;transform:translateY(-6px);transition:all .25s var(--ease)}
+.mega{position:absolute;left:0;right:0;top:100%;background:var(--ivory);border-bottom:1px solid var(--line);box-shadow:0 30px 50px #6f613e18;padding:34px var(--gut) 40px;display:grid;grid-template-columns:repeat(4,1fr) 1.3fr;gap:32px;opacity:0;visibility:hidden;transform:translateY(-6px);transition:all .25s var(--ease);text-transform:none;letter-spacing:0}
 .has-mega:hover .mega,.has-mega:focus-within .mega{opacity:1;visibility:visible;transform:none}
-.mega-h{font:500 20px var(--serif);margin-bottom:12px}
-.mega-col a{display:block;padding:5px 0;font-size:13.5px;color:var(--muted)}
+.mega-h{font:500 17px var(--serif);margin-bottom:10px}
+.mega-col a{display:block;padding:4px 0;font-size:12.5px;color:var(--muted);letter-spacing:0}
 .mega-col a:hover{color:var(--ink)}
 .mega-feature{background:var(--champagne);padding:14px;border-radius:var(--r)}
 .mega-feature .ph{aspect-ratio:16/10;margin-bottom:10px;border-radius:2px}
@@ -467,7 +467,7 @@ details[open] summary i{transform:rotate(45deg)}
 /* ---------- page heads ---------- */
 .page-head{padding:56px var(--gut) 40px;text-align:center;background:linear-gradient(180deg,var(--champagne),var(--ivory));display:flex;flex-direction:column;align-items:center}
 .page-head.slim{padding:30px var(--gut) 20px}
-.page-head h1{font-size:clamp(42px,6vw,72px)}
+.page-head h1{font-size:clamp(34px,4.5vw,56px)}
 .page-head .btn{margin-top:24px}
 .crumbs{display:flex;gap:8px;font-size:12px;color:var(--muted);margin-bottom:20px;flex-wrap:wrap}
 .crumbs a:hover{color:var(--ink)}

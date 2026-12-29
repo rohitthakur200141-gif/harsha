@@ -139,7 +139,20 @@ tr:hover td { background: var(--cream-2); }
 .sec-color-row input[type="color"] { width: 40px; height: 38px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: #fff; flex-shrink: 0; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 720px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+.video-slot-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 720px) {
+  .grid-2, .grid-3, .video-slot-grid { grid-template-columns: 1fr; }
+  .topbar { padding: 12px 14px; height: auto; flex-wrap: wrap; gap: 8px; }
+  .topbar h1 { font-size: 20px; line-height: 1.2; }
+  .user-pill { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+  .content { padding: 14px; }
+  .panel { padding: 14px; }
+  .panel-head { gap: 10px; }
+  .sec-img-row { flex-wrap: wrap; }
+  .sec-img-row input { min-width: 0; flex: 1 1 180px; }
+  .modal-backdrop { padding: 10px; }
+  .modal { padding: 16px; max-height: 94vh; }
+}
 
 /* Modals */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(28,20,19,.6); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 100; }

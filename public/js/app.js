@@ -638,7 +638,7 @@ function layoutRevolve() {
     const a = Math.abs(d), ang = d * step, rad = ang * Math.PI / 180;
     el.style.transform = `translate3d(${Math.sin(rad) * R}px, 0px, ${(Math.cos(rad) - 1) * R}px) rotateY(${-ang * 0.85}deg)`;
     el.style.zIndex = 20 - a; el.style.opacity = a > 3 ? 0 : 1 - a * 0.1;
-    el.style.filter = `brightness(${1 - a * 0.07}) saturate(${1 - a * 0.1})`;
+    el.style.filter = mob ? '' : `brightness(${1 - a * 0.07}) saturate(${1 - a * 0.1})`;
     el.style.pointerEvents = a > 3 ? 'none' : '';
     el.classList.toggle('front', a === 0); el.tabIndex = a === 0 ? 0 : -1;
   });
@@ -648,47 +648,56 @@ function tiltRevolve() {
   const stage = $('.revolve-stage', st);
   let startX = 0, lastX = 0, dragAcc = 0, moved = false, wheelAcc = 0;
 
+  st.style.touchAction = 'pan-y';
   if (stage) {
+    stage.style.touchAction = 'pan-y';
     stage.ondragstart = e => e.preventDefault();
-    stage.onpointerover = e => { if (e.target.closest('.rev-item')) revHover = true; };
+    stage.onpointerover = e => { if (e.pointerType !== 'touch' && e.target.closest('.rev-item')) revHover = true; };
     stage.onpointerout = e => {
-      if (!e.relatedTarget || !e.relatedTarget.closest?.('.rev-item')) revHover = false;
+      if (e.pointerType !== 'touch' && (!e.relatedTarget || !e.relatedTarget.closest?.('.rev-item'))) revHover = false;
     };
-    stage.onpointerdown = e => {
+    const startDrag = e => {
+      if (e.target.closest('.scroll-btn')) return;
       if (e.button && e.button !== 0) return;
       revDragging = true;
       startX = lastX = e.clientX;
       dragAcc = 0;
       moved = false;
     };
-    stage.onpointermove = e => {
+    const moveDrag = e => {
       if (!revDragging) return;
       const dx = e.clientX - lastX;
       lastX = e.clientX;
       if (Math.abs(e.clientX - startX) > 8) moved = true;
       dragAcc += dx;
-      const stepPx = 60;
+      const stepPx = innerWidth < 700 ? 40 : 60;
       while (dragAcc <= -stepPx) { revIdx++; layoutRevolve(); dragAcc += stepPx; }
       while (dragAcc >= stepPx) { revIdx--; layoutRevolve(); dragAcc -= stepPx; }
     };
     const endDrag = () => { revDragging = false; setTimeout(() => { moved = false; }, 0); };
-    stage.onpointerup = endDrag;
-    stage.onpointercancel = endDrag;
+    st.onpointerdown = startDrag;
+    st.onpointerup = endDrag;
+    st.onpointercancel = endDrag;
     stage.onclick = e => { if (moved && e.target.closest('.rev-item')) e.preventDefault(); };
+
+    st.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
+      e.preventDefault();
+      wheelAcc += e.deltaX;
+      const stepPx = 45;
+      while (wheelAcc >= stepPx) { revIdx++; layoutRevolve(); wheelAcc -= stepPx; }
+      while (wheelAcc <= -stepPx) { revIdx--; layoutRevolve(); wheelAcc += stepPx; }
+    }, { passive: false });
+
+    st.onpointermove = e => {
+      moveDrag(e);
+      if (reduceMotion || e.pointerType === 'touch') return;
+      const r = st.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      st.style.setProperty('--ry', (x * 14).toFixed(2) + 'deg'); st.style.setProperty('--rx', (-y * 10).toFixed(2) + 'deg');
+    };
+    st.onpointerleave = () => { revHover = false; revDragging = false; st.style.setProperty('--ry', '0deg'); st.style.setProperty('--rx', '0deg'); };
+    return;
   }
-
-  st.addEventListener('wheel', e => {
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
-    e.preventDefault();
-    wheelAcc += e.deltaX;
-    const stepPx = 45;
-    while (wheelAcc >= stepPx) { revIdx++; layoutRevolve(); wheelAcc -= stepPx; }
-    while (wheelAcc <= -stepPx) { revIdx--; layoutRevolve(); wheelAcc += stepPx; }
-  }, { passive: false });
-
-  if (reduceMotion) return;
-  st.onpointermove = e => { const r = st.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; st.style.setProperty('--ry', (x * 14).toFixed(2) + 'deg'); st.style.setProperty('--rx', (-y * 10).toFixed(2) + 'deg'); };
-  st.onpointerleave = () => { revHover = false; revDragging = false; st.style.setProperty('--ry', '0deg'); st.style.setProperty('--rx', '0deg'); };
 }
 
 /* =================== SHOP =================== */

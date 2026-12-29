@@ -647,8 +647,8 @@ details[open] summary i{transform:rotate(45deg)}
 .cl-giftcard{display:block;color:#4d6b3c;font-weight:600}
 @media (max-width:980px){.top-cta{display:none}}
 @media (max-width:640px){
-  .hero3d .h3-ctas-top{gap:10px;margin:14px 0 4px}
-  .hero3d .h3-ctas-top .btn,.hero3d .h3-ctas-top .btn-line{min-height:40px;padding:0 16px;font-size:10px}
+  .hero3d .h3-ctas-top{gap:8px;margin:14px 0 4px;flex-wrap:nowrap;padding:0 10px}
+  .hero3d .h3-ctas-top .btn,.hero3d .h3-ctas-top .btn-line{min-height:36px;padding:0 12px;font-size:9px;letter-spacing:.12em}
   .hero3d .h3-pause-row{display:none}
 }
 
@@ -1305,8 +1305,8 @@ body.scrolled .site-header::after{opacity:1}
   .hero3d .aura{width:380px;height:340px}
   .hero3d .scroll-btn{width:38px;height:38px;display:grid}
   .hero3d .scroll-btn.prev{left:2%}.hero3d .scroll-btn.next{right:2%}
-  .hero3d .h3-ctas{gap:14px;margin-top:-4px}
-  .hero3d .h3-ctas .btn{min-height:40px;padding:11px 16px;font-size:9.5px}
+  .hero3d .h3-ctas{gap:8px;margin-top:-4px;flex-wrap:nowrap;padding:0 10px}
+  .hero3d .h3-ctas .btn,.hero3d .h3-ctas .btn-line{min-height:36px;padding:0 12px;font-size:9px;letter-spacing:.12em}
   .hero3d .h3-pause{display:none}
 }
 

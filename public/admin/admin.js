@@ -2331,7 +2331,7 @@
                       </div>
                       <button type="button" class="btn btn-sm" data-reset-vslot="${esc(slot.key)}" ${isCustom ? '' : 'disabled'}>Reset to Default</button>
                     </div>
-                    <div style="display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:start;">
+                    <div class="video-slot-grid">
                       <div style="background:#1c1d18;border-radius:8px;overflow:hidden;border:1px solid var(--border);aspect-ratio:16/10;display:grid;place-items:center;">
                         ${src ? `<video src="${esc(src)}" muted loop playsinline controls preload="metadata" style="width:100%;height:100%;object-fit:cover;"></video>` : '<span style="color:#aaa;font-size:12px;">No video</span>'}
                       </div>

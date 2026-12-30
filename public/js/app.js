@@ -161,7 +161,7 @@ function totals() {
 }
 
 /* ---------- cart & wishlist actions ---------- */
-function addToCart(id, qty = 1, opts = {}, openDrawer = true) {
+function addToCart(id, qty = 1, opts = {}, openDrawer = false) {
   const p = byId(id); if (!p) return false;
   if (API && p.stock !== undefined) { const inBag = state.cart.filter(l => l.id === id).reduce((n, l) => n + l.qty, 0); if (p.stock <= 0) { toast(`${p.name} is sold out right now`); return false; } if (inBag + qty > p.stock) { toast(`Only ${p.stock} of ${p.name} left`); return false; } }
   const key = id + (opts.wrap ? '|wrap' : '') + (opts.note ? '|' + opts.note.slice(0, 40) : '');
@@ -169,13 +169,13 @@ function addToCart(id, qty = 1, opts = {}, openDrawer = true) {
   if (ex) ex.qty += qty; else state.cart.push({ key, id, qty, wrap: !!opts.wrap, note: opts.note || '' });
   save(); refreshCart();
   if (openDrawer) openPanel('cart');
-  else toast(`${p.name} added to your cart`);
+  else toast('Added to cart', null, null, 1000);
   return true;
 }
 function addBox(box) {
   const qty = Math.max(1, Math.min(20, parseInt(box.qty, 10) || 1));
   state.cart.push({ key: 'box-' + Date.now(), type: 'box', ...box, qty });
-  save(); refreshCart(); openPanel('cart');
+  save(); refreshCart();
 }
 function setQty(key, delta) {
   const l = state.cart.find(x => x.key === key); if (!l) return;
@@ -218,11 +218,12 @@ function refreshCart() { updateCounts(); renderCartDrawer(); if (route().path ==
 
 /* ---------- UI helpers ---------- */
 let toastTimer;
-function toast(msg, action, fn) {
+function toast(msg, action, fn, ms = 3200) {
   const t = $('.toast');
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   if (action) t.querySelector('button').onclick = () => { fn(); t.classList.remove('show'); };
-  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  t.classList.toggle('sm', ms <= 1200);
+  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 let lastFocus;
 function openPanel(id) {
@@ -554,8 +555,8 @@ function viewHome() {
   </section>`}
 
   ${sWed.enabled === false ? '' : `<section class="section wedding" id="wedding">
-    <div class="wed-banner reveal">${video(window.VIDEOS.couple)}<div><p class="eyebrow">${esc(sWed.eyebrow || 'For the yes. For the I do. For the forever.')}</p><h2>${richText(sWed.headline || 'Love, in all its <em>lovely forms.</em>')}</h2><p>${esc(sWed.subtitle || 'The wedding collection — for the bride, the groom and her bridesmaids.')}</p></div></div>
-    ${wedItems.length ? `<div class="bridal-row">${wedItems.map(w => `<a class="bridal-card reveal" href="${esc(w.link || `#/shop?for=${w.id}`)}"><span class="bridal-pic">${w.img ? cmsMedia(w.img, 480, 'faces') : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.ring || ICONS.box}</svg></span>`}</span><span class="bridal-cap"><small>${esc(w.line || '')}</small><b>${esc(w.name || '')}</b><i>Shop now</i></span></a>`).join('')}</div>` : ''}
+    <div class="wed-banner reveal">${sWed.bannerType === 'image' && sWed.image ? `<span class="wed-banner-media">${cmsMedia(sWed.image, 1200, 'faces')}</span>` : video(sWed.video ? { ...(window.VIDEOS?.couple || {}), src: sWed.video } : window.VIDEOS?.couple)}<div><p class="eyebrow">${esc(sWed.eyebrow || 'For the yes. For the I do. For the forever.')}</p><h2>${richText(sWed.headline || 'Love, in all its <em>lovely forms.</em>')}</h2><p>${esc(sWed.subtitle || 'The wedding collection — for the bride, the groom and her bridesmaids.')}</p></div></div>
+    ${wedItems.length ? `<div class="bridal-row">${wedItems.map(w => `<a class="bridal-card reveal" href="${esc(w.link || `#/shop?for=${w.id}`)}"><span class="bridal-pic">${w.img ? cmsMedia(w.img, 480, 'faces') : `<span class="ph icon-tile"><svg viewBox="0 0 48 48">${ICONS.ring || ICONS.box}</svg></span>`}</span><span class="bridal-cap"><small>${esc(w.line || '')}</small><b>${esc(w.name || '')}</b><i>${esc(w.cta || 'Shop now')}</i></span></a>`).join('')}</div>` : ''}
   </section>`}
 
   ${sRev.enabled === false ? '' : loveSection()}
@@ -567,7 +568,7 @@ function viewHome() {
   </section>`}
 
   ${sStory.enabled === false ? '' : `<section class="m-hide story" id="story">
-    <div class="story-art reveal">${sStory.image ? cmsMedia(sStory.image, 700) : `<span data-photo="story1" data-w="700"></span>`}<span class="story-vid">${video(window.VIDEOS.ring)}</span></div>
+    <div class="story-art reveal">${sStory.image ? cmsMedia(sStory.image, 700) : `<span data-photo="story1" data-w="700"></span>`}<span class="story-vid">${video(sStory.video ? { ...(window.VIDEOS?.ring || {}), src: sStory.video } : window.VIDEOS?.ring)}</span></div>
     <div class="story-copy reveal">
       <p class="eyebrow">${esc(sStory.eyebrow || 'The heart behind the handpicked')}</p>
       <h2>${richText(sStory.headline || 'Beautiful things.<br><em>Even better feelings.</em>')}</h2>
@@ -599,7 +600,7 @@ function viewHome() {
   </section>`}
 
   ${sClose.enabled === false ? '' : `<section class="closing">
-    ${video(window.VIDEOS.ribbons, 'closing-bg')}
+    ${video(sClose.video ? { ...(window.VIDEOS?.ribbons || {}), src: sClose.video } : window.VIDEOS?.ribbons, 'closing-bg')}
     <p class="reveal">${richText(sClose.headline || 'Because the best gifts<br><em>feel like a little love.</em>')}</p>
     <a class="btn btn-light reveal" href="${esc(sClose.ctaLink || '#/build')}">${esc(sClose.ctaLabel || 'Let’s make something lovely')}</a>
   </section>`}`;
@@ -761,29 +762,8 @@ function viewShop(q) {
   const [eb, title] = shopTitle(q);
   const opt = (name, items, label) => `<fieldset><legend>${label}</legend>${items.map(([v, t]) => `<label class="check"><input type="radio" name="${name}" value="${v}"${(q.get(name) || '') === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</fieldset>`;
   const active = ['cat', 'sub', 'for', 'occ', 'budget', 'sale', 'q'].filter(k => q.get(k));
-  const curCat = q.get('cat') || '', curSub = q.get('sub') || '';
+  const curCat = q.get('cat') || '';
   const subTree = (window.SUBCATEGORIES && curCat && window.SUBCATEGORIES[curCat]) || [];
-  const norm = s => String(s || '').trim().toLowerCase();
-  const activeParent = subTree.find(n => norm(n.name) === norm(curSub) || (n.children || []).some(c => norm(c) === norm(curSub)));
-  const childSubs = activeParent?.children || [];
-  const subHref = val => {
-    const nq = new URLSearchParams(q.toString());
-    if (val) nq.set('sub', val); else nq.delete('sub');
-    return '#/shop' + (nq.toString() ? '?' + nq : '');
-  };
-  const subBar = subTree.length ? `
-    <div class="chip-row wrap" style="margin-bottom:10px;" aria-label="Subcategories">
-      <a class="chip${!curSub ? ' on' : ''}" href="${subHref('')}" style="padding:5px 11px;font-size:12px;">All ${esc(window.CATEGORIES.find(c => c.id === curCat)?.name || '')}</a>
-      ${subTree.map(n => {
-        const isOn = activeParent && norm(activeParent.name) === norm(n.name);
-        return `<a class="chip${isOn ? ' on' : ''}" href="${subHref(n.name)}" style="padding:5px 11px;font-size:12px;">${esc(n.name)}</a>`;
-      }).join('')}
-    </div>
-    ${childSubs.length ? `<div class="chip-row wrap" style="margin-bottom:14px;" aria-label="More options">
-      <a class="chip${norm(curSub) === norm(activeParent.name) ? ' on' : ''}" href="${subHref(activeParent.name)}" style="padding:4px 10px;font-size:11.5px;">All ${esc(activeParent.name)}</a>
-      ${childSubs.map(ch => `<a class="chip${norm(curSub) === norm(ch) ? ' on' : ''}" href="${subHref(ch)}" style="padding:4px 10px;font-size:11.5px;">${esc(ch)}</a>`).join('')}
-    </div>` : ''}
-  ` : '';
   return `
   <section class="page-head">
     <nav class="crumbs"><a href="#/">Home</a><span>/</span><a href="#/shop">Shop</a>${title !== 'Shop all gifts' ? `<span>/</span><b>${title}</b>` : ''}</nav>
@@ -804,12 +784,10 @@ function viewShop(q) {
     </aside>
     <div class="shop-main">
       <div class="shop-bar">
-        <button class="btn-line sm filters-open" data-filters-open>Filter${active.length ? ` (${active.length})` : ''}</button>
         <p>${list.length} ${list.length === 1 ? 'gift' : 'gifts'}</p>
         <label class="sort">Sort by<select data-sort><option value="featured">Featured</option><option value="new">New in</option><option value="discount">Biggest discount</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label>
       </div>
       ${active.length ? `<div class="active-chips">${active.map(k => `<button class="chip on" data-unset="${k}">${esc(chipLabel(k, q.get(k)))} ×</button>`).join('')}</div>` : ''}
-      ${subBar}
       ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : `<div class="empty"><p class="eyebrow">Nothing here just yet</p><h2>Let us find it <em>for you.</em></h2><p>Try a different filter, or tell us what you have in mind — we love a gifting challenge.</p><a class="btn btn-sage" data-wa="Hi Harsha! I’m looking for a gift and couldn’t find it on the site." target="_blank" rel="noopener">Ask on WhatsApp</a></div>`}
       <p class="fine center">Prices include taxes. Free shipping above ${fmt(S.freeShippingAt)}.</p>
     </div>
@@ -911,7 +889,7 @@ function bindProduct(id) {
   form.addEventListener('submit', e => {
     e.preventDefault();
     const isBuy = e.submitter?.value === 'buy';
-    const added = addToCart(id, Math.max(1, +qty.value || 1), { wrap: form.wrap?.checked, note: form.note?.value.trim() }, !isBuy);
+    const added = addToCart(id, Math.max(1, +qty.value || 1), { wrap: form.wrap?.checked, note: form.note?.value.trim() }, false);
     if (isBuy && added) location.hash = '#/checkout';
   });
   const main = $('[data-zoomable]');
@@ -953,6 +931,7 @@ function builderCfg() {
   return { sb, packs, ribbons, minItems, maxItems, eligibleIds };
 }
 let build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
+let bsOpen = false;
 function ensureBuildDefaults() {
   const { packs, ribbons } = builderCfg();
   if (!packs.some(p => p.id === build.pack)) build.pack = packs[0]?.id || 'keepsake';
@@ -980,7 +959,7 @@ function buildPoolUnfilteredByCat() {
   const b = window.BUDGETS.find(x => x.id === build.budget);
   let list = P.filter(p => eligibleIds ? eligibleIds.has(p.id) : !p.addon);
   if (!build.showAll) {
-    if (build.for) { const f = list.filter(p => suits(p, build.for)); if (build.cat !== 'all' || f.length >= 3) list = f; }
+    if (build.for && build.for !== 'others') { const f = list.filter(p => suits(p, build.for)); if (build.cat !== 'all' || f.length >= 3) list = f; }
     if (b?.max) list = list.filter(p => p.price <= b.max);
     if (b?.min) list = list.filter(p => p.price >= b.min);
   }
@@ -1007,15 +986,15 @@ function buildPrice() { return buildUnitPrice() * Math.max(1, build.qty || 1); }
 function builderStep() {
   ensureBuildDefaults();
   const { packs, ribbons, minItems, maxItems, eligibleIds } = builderCfg();
-  const stepOk = i => i === 1 || (i === 2 && !!build.for) || (i === 3 && build.items.length >= minItems) || (i === 4 && build.items.length >= minItems);
+  const stepOk = i => i === 1 || i === 2 || (i === 3 && build.items.length >= minItems) || (i === 4 && build.items.length >= minItems);
   const bar = `<ol class="build-steps">${['Who & why', 'Their favourites', 'Box & note', 'Review'].map((s, i) => `<li class="${build.step === i + 1 ? 'on' : build.step > i + 1 ? 'done' : ''}${stepOk(i + 1) ? ' can-go' : ''}" data-bstep-tab="${i + 1}" role="button" tabindex="${stepOk(i + 1) ? 0 : -1}"><b>${build.step > i + 1 ? '✓' : i + 1}</b>${s}</li>`).join('')}</ol>`;
-  const people = [...window.RECIPIENTS.slice(0, 8), { id: 'friend-f', name: 'Friend (her)' }, { id: 'friend-m', name: 'Friend (him)' }, { id: 'bride', name: 'Bride' }, { id: 'groom', name: 'Groom' }, { id: 'bridesmaid', name: 'Bridesmaid' }, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'kids', name: 'Kids' }, { id: 'self', name: 'Myself, of course' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }];
+  const people = [...window.RECIPIENTS.slice(0, 8), { id: 'friend-f', name: 'Friend (her)' }, { id: 'friend-m', name: 'Friend (him)' }, { id: 'bride', name: 'Bride' }, { id: 'groom', name: 'Groom' }, { id: 'bridesmaid', name: 'Bridesmaid' }, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'kids', name: 'Kids' }, { id: 'self', name: 'Myself, of course' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }, { id: 'others', name: 'Others' }];
   if (build.step === 1) return bar + `<div class="build-card">
       <h2>Who are we making <em>smile?</em></h2>
       <p class="eyebrow-sm">The lucky one</p><div class="chip-row wrap">${people.map(r => `<button type="button" class="chip${build.for === r.id ? ' on' : ''}" data-b="for" data-v="${r.id}">${r.name}</button>`).join('')}</div>
       <p class="eyebrow-sm">The occasion</p><div class="chip-row wrap">${window.OCCASIONS.map(o => `<button type="button" class="chip${build.occ === o.id ? ' on' : ''}" data-b="occ" data-v="${o.id}">${o.name}</button>`).join('')}<button type="button" class="chip${build.occ === 'return' ? ' on' : ''}" data-b="occ" data-v="return">Return gifts</button></div>
       <p class="eyebrow-sm">Your budget</p><div class="chip-row wrap">${window.BUDGETS.map(b => `<button type="button" class="chip${build.budget === b.id ? ' on' : ''}" data-b="budget" data-v="${b.id}">${b.name}</button>`).join('')}</div>
-      <div class="build-nav"><span></span><button type="button" class="btn btn-sage" data-bstep="2"${build.for ? '' : ' disabled'}>Choose their favourites →</button></div>
+      <div class="build-nav"><span></span><button type="button" class="btn btn-sage" data-bstep="2">Choose their favourites →</button></div>
     </div>`;
   if (build.step === 2) {
     const pool = buildPoolUnfilteredByCat();
@@ -1082,13 +1061,24 @@ function buildSummary() {
   const items = build.items.map(byId).filter(Boolean), b = window.BUDGETS.find(x => x.id === build.budget), unit = buildUnitPrice(), total = buildPrice();
   const pack = packs.find(p => p.id === build.pack), rib = ribbons.find(r => r[0] === build.ribbon);
   const pctUsed = b?.max ? Math.min(100, unit / b.max * 100) : 0;
-  const who = build.label || [...window.RECIPIENTS, ...window.WEDDING, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'self', name: 'Myself' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }].find(r => r.id === build.for)?.name || build.for;
-  return `<div class="bs-head"><p class="eyebrow-sm">Your box so far</p>${items.length ? `<button type="button" class="text-link bs-clear" data-bclear>Clear</button>` : ''}</div>
-    <p class="bs-meta">${who ? `For <b>${esc(who)}</b>` : 'Choose who it’s for'}${build.occ ? ` · ${esc(window.OCCASIONS.find(o => o.id === build.occ)?.name || 'Return gifts')}` : ''}</p>
-    ${items.length ? `<ul class="bs-items">${items.map(p => `<li>${media(p)}<span>${esc(p.name)}</span><b>${fmt(p.price)}</b><button type="button" class="bs-rem" data-pick="${p.id}" aria-label="Remove ${esc(p.name)}" title="Remove">×</button></li>`).join('')}</ul>` : '<p class="fine">Nothing in your box yet.</p>'}
-    <div class="bs-pack"><span>${esc(pack?.name || '')} · ${esc(rib?.[1] || '')} ribbon</span><b>${pack?.price ? '+' + fmt(pack.price) : 'Free'}</b></div>
-    <div class="bs-total"><span>Total${build.qty > 1 ? ` (×${build.qty})` : ''}</span><b>${fmt(total)}</b></div>
-    ${b?.max ? `<div class="meter${unit > b.max ? ' over' : ''}"><i style="width:${pctUsed}%"></i></div><p class="fine">${unit > b.max ? `${fmt(unit - b.max)} over your ${b.name.toLowerCase()} budget` : `${fmt(b.max - unit)} left in your budget`}</p>` : ''}`;
+  const over = !!(b?.max && unit > b.max);
+  const who = build.label || [...window.RECIPIENTS, ...window.WEDDING, { id: 'couple', name: 'Newlyweds' }, { id: 'pair', name: 'Couple' }, { id: 'self', name: 'Myself' }, { id: 'team', name: 'Team / clients' }, { id: 'corporate', name: 'Corporate' }, { id: 'others', name: 'Others' }].find(r => r.id === build.for)?.name || build.for;
+  const budgetPill = b?.max ? `<span class="bs-pill${over ? ' over' : ''}">${over ? `${fmt(unit - b.max)} over` : `${fmt(b.max - unit)} left`}</span>` : '';
+  return `<div class="bs-wrap${bsOpen ? ' is-open' : ''}">
+    <button type="button" class="bs-mobile-bar" data-bs-toggle aria-expanded="${bsOpen}">
+      <span class="bs-mb-left"><b>Your box${items.length ? ` (${items.length})` : ''}</b><em>${fmt(total)}</em>${budgetPill}</span>
+      <span class="bs-mb-toggle">${bsOpen ? 'Hide ▴' : 'Details ▾'}</span>
+      ${b?.max ? `<span class="bs-mb-meter${over ? ' over' : ''}"><i style="width:${pctUsed}%"></i></span>` : ''}
+    </button>
+    <div class="bs-body">
+      <div class="bs-head"><p class="eyebrow-sm">Your box so far</p>${items.length ? `<button type="button" class="text-link bs-clear" data-bclear>Clear</button>` : ''}</div>
+      <p class="bs-meta">${who ? `For <b>${esc(who)}</b>` : 'Choose who it’s for'}${build.occ ? ` · ${esc(window.OCCASIONS.find(o => o.id === build.occ)?.name || 'Return gifts')}` : ''}</p>
+      ${items.length ? `<ul class="bs-items">${items.map(p => `<li>${media(p)}<span>${esc(p.name)}</span><b>${fmt(p.price)}</b><button type="button" class="bs-rem" data-pick="${p.id}" aria-label="Remove ${esc(p.name)}" title="Remove">×</button></li>`).join('')}</ul>` : '<p class="fine">Nothing in your box yet.</p>'}
+      <div class="bs-pack"><span>${esc(pack?.name || '')} · ${esc(rib?.[1] || '')} ribbon</span><b>${pack?.price ? '+' + fmt(pack.price) : 'Free'}</b></div>
+      <div class="bs-total"><span>Total${build.qty > 1 ? ` (×${build.qty})` : ''}</span><b>${fmt(total)}</b></div>
+      ${b?.max ? `<div class="meter${over ? ' over' : ''}"><i style="width:${pctUsed}%"></i></div><p class="fine">${over ? `${fmt(unit - b.max)} over your ${b.name.toLowerCase()} budget` : `${fmt(b.max - unit)} left in your budget`}</p>` : ''}
+    </div>
+  </div>`;
 }
 function rerenderBuild(keepFocus = false) {
   const a = $('[data-render="builder"]'), s = $('[data-render="build-summary"]');
@@ -1115,7 +1105,8 @@ function bindBuilder() {
     }
     if (cat) { build.cat = cat.dataset.bcat; rerenderBuild(); return; }
     if (e.target.closest('[data-btoggle-all]')) { build.showAll = !build.showAll; if (build.showAll) { build.cat = 'all'; build.q = ''; } rerenderBuild(); return; }
-    if (e.target.closest('[data-bclear]')) { build.items = []; if (build.step > 2) build.step = 2; rerenderBuild(); toast('Box cleared'); return; }
+    if (e.target.closest('[data-bs-toggle]')) { bsOpen = !bsOpen; const s = $('[data-render="build-summary"]'); if (s) { s.innerHTML = buildSummary(); hydratePh(); } return; }
+    if (e.target.closest('[data-bclear]')) { build.items = []; bsOpen = false; if (build.step > 2) build.step = 2; rerenderBuild(); toast('Box cleared'); return; }
     if (preset) { build.note = preset.dataset.bpreset; rerenderBuild(); return; }
     if (bqty) { build.qty = Math.max(1, Math.min(20, (build.qty || 1) + Number(bqty.dataset.bqty))); rerenderBuild(); return; }
     if (pick && !pick.disabled) {
@@ -1135,7 +1126,8 @@ function bindBuilder() {
       const items = build.items.slice(), { packs } = builderCfg();
       addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildUnitPrice(), qty: build.qty || 1 });
       build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: packs[0]?.id || 'keepsake', ribbon: builderCfg().ribbons[0]?.[0] || 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
-      rerenderBuild(); toast('Your custom box is in the bag ♡');
+      bsOpen = false;
+      rerenderBuild(); toast('Added to cart', null, null, 1000);
     }
   });
   root.addEventListener('input', e => {
@@ -1890,7 +1882,7 @@ document.addEventListener('click', e => {
   if (t.closest('[data-filters-close]')) { $('#filters').classList.remove('open'); document.body.classList.remove('locked'); return; }
   const un = t.closest('[data-unset]'); if (un) { const { q: qq } = route(); qq.delete(un.dataset.unset); location.hash = '#/shop' + (qq.toString() ? '?' + qq : ''); return; }
   const sg = t.closest('[data-suggest]'); if (sg) { $('#search-input').value = sg.dataset.suggest; renderSearch(sg.dataset.suggest); return; }
-  if (t.closest('[data-wish-all]')) { let any = false; state.wish.forEach(id => { if (addToCart(id, 1, {}, false)) any = true; }); if (any) openPanel('cart'); return; }
+  if (t.closest('[data-wish-all]')) { let any = false; state.wish.forEach(id => { if (addToCart(id, 1, {}, false)) any = true; }); if (any) toast('Added to cart', null, null, 1000); return; }
   if (t.closest('[data-copy-order]')) { copy(state.lastOrder?.msg || ''); return; }
   if (t.closest('[data-logout]')) { signOut(); return; }
   const co = t.closest('[data-cz-open]'); if (co) { openCustomise(co.dataset.czOpen); return; }
@@ -1906,7 +1898,7 @@ document.addEventListener('submit', e => {
   if (k === 'quick-add') {
     e.preventDefault();
     const id = f.dataset.pid, qty = Math.max(1, Math.min(20, +f.qty?.value || 1));
-    addToCart(id, qty, { wrap: !!f.wrap?.checked, note: f.note?.value.trim() || '' }, true);
+    if (addToCart(id, qty, { wrap: !!f.wrap?.checked, note: f.note?.value.trim() || '' }, false)) closeAll();
     return;
   }
   if (k === 'forgot') { e.preventDefault(); sendForgot(f); return; }

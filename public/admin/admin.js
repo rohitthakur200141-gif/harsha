@@ -51,6 +51,9 @@
     signature: 'Signature Line',
     image: 'Image',
     img: 'Image',
+    video: 'Banner Video (MP4 / WebM / MOV)',
+    bannerType: 'Banner Media Type',
+    cta: 'Card Button Label',
     brandTagline: 'Brand Tagline',
     whatsapp: 'WhatsApp Number',
     instagram: 'Instagram URL',
@@ -257,19 +260,23 @@
       fields: [
         { k: 'eyebrow', type: 'text' },
         { k: 'headline', type: 'text' },
-        { k: 'subtitle', type: 'text' },
+        { k: 'subtitle', type: 'textarea' },
+        { k: 'bannerType', type: 'select', label: 'Banner Media Type', options: [['video', 'Banner Video'], ['image', 'Banner Photo']] },
+        { k: 'video', type: 'video', label: 'Banner Video (MP4 / WebM / MOV)', defaultSrc: () => window.VIDEOS?.couple?.src || '' },
+        { k: 'image', type: 'image', label: 'Banner Photo (used when Banner Media Type is "Banner Photo")' },
       ],
       lists: [
         {
           key: 'items',
           itemLabel: 'Wedding Card',
           title: 'Wedding Collection Cards',
-          seedFn: () => (window.WEDDING || []).map(w => ({ id: w.id, name: w.name, line: w.line || '', img: w.img || '', link: `#/shop?for=${w.id}` })),
-          template: () => ({ id: `wed-${Date.now().toString(36)}`, name: 'For the family', line: 'Thoughtful keepsakes', img: '', link: '#/shop?occ=wedding' }),
+          seedFn: () => (window.WEDDING || []).map(w => ({ id: w.id, name: w.name, line: w.line || '', cta: 'Shop now', img: w.img || '', link: `#/shop?for=${w.id}` })),
+          template: () => ({ id: `wed-${Date.now().toString(36)}`, name: 'For the family', line: 'Thoughtful keepsakes', cta: 'Shop now', img: '', link: '#/shop?occ=wedding' }),
           schema: [
             { k: 'id', type: 'text' },
             { k: 'name', type: 'text' },
             { k: 'line', type: 'text' },
+            { k: 'cta', type: 'text' },
             { k: 'link', type: 'text' },
             { k: 'img', type: 'image' },
           ],
@@ -308,7 +315,8 @@
         { k: 'signature', type: 'text' },
         { k: 'ctaLabel', type: 'text' },
         { k: 'ctaLink', type: 'text' },
-        { k: 'image', type: 'image' },
+        { k: 'image', type: 'image', label: 'Main Story Photo' },
+        { k: 'video', type: 'video', label: 'Story Inset Video (MP4 / WebM / MOV)', defaultSrc: () => window.VIDEOS?.ring?.src || '' },
       ],
     },
     {
@@ -383,6 +391,7 @@
         { k: 'headline', type: 'text' },
         { k: 'ctaLabel', type: 'text' },
         { k: 'ctaLink', type: 'text' },
+        { k: 'video', type: 'video', label: 'Background Video (MP4 / WebM / MOV)', defaultSrc: () => window.VIDEOS?.ribbons?.src || '' },
       ],
     },
     {
@@ -592,6 +601,13 @@
                 <label>Loom Category / Collection *</label>
                 <select id="modalProdType" required></select>
               </div>
+              <div class="field" id="modalProdSubWrap">
+                <label>Subcategory</label>
+                <select id="modalProdSub"></select>
+                <input id="modalProdSubCustom" placeholder="Type subcategory (optional)…" style="display:none;margin-top:6px;" />
+              </div>
+            </div>
+            <div class="grid-2">
               <div class="field">
                 <label style="display:flex;justify-content:space-between;align-items:center;">
                   <span>SKU Code</span>
@@ -599,15 +615,13 @@
                 </label>
                 <input id="modalProdSku" />
               </div>
-            </div>
-            <div class="grid-2">
               <div class="field"><label>Special Offer Badge</label><input id="modalProdBadge" placeholder="e.g. New Arrival, Festive" /></div>
-              <div class="field">
-                <label>Stock &amp; Visibility</label>
-                <div style="display:flex;gap:8px;">
-                  <select id="modalProdStock" style="flex:1;"><option value="true">In Stock</option><option value="false">Out of Stock</option></select>
-                  <select id="modalProdActive" style="flex:1;"><option value="true">Live</option><option value="false">Draft</option></select>
-                </div>
+            </div>
+            <div class="field">
+              <label>Stock &amp; Visibility</label>
+              <div style="display:flex;gap:8px;">
+                <select id="modalProdStock" style="flex:1;"><option value="true">In Stock</option><option value="false">Out of Stock</option></select>
+                <select id="modalProdActive" style="flex:1;"><option value="true">Live</option><option value="false">Draft</option></select>
               </div>
             </div>
             <div class="field">
@@ -686,6 +700,38 @@
         </div>
       </div>
 
+      <!-- Category Modal -->
+      <div class="modal-backdrop" id="categoryModal">
+        <div class="modal" style="max-width:540px;">
+          <div class="modal-head">
+            <h3 id="catModalTitle">Edit Category</h3>
+            <button class="btn btn-sm" data-close-modal="categoryModal">✕</button>
+          </div>
+          <form id="categoryForm" style="display:grid;gap:14px;">
+            <input type="hidden" id="catModalIdx" />
+            <div class="grid-2">
+              <div class="field"><label>Category Name *</label><input id="catModalName" required placeholder="e.g. Jewellery" /></div>
+              <div class="field"><label>ID / Slug *</label><input id="catModalId" required placeholder="e.g. jewellery" /></div>
+            </div>
+            <div class="field"><label>Short Caption / Tagline</label><input id="catModalLine" placeholder="e.g. Little treasures" /></div>
+            <div class="field"><label>Link URL</label><input id="catModalLink" placeholder="#/shop?cat=jewellery" /></div>
+            <div class="field">
+              <label>Category Photo</label>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <img id="catThumbPreview" class="sec-img-prev" src="" alt="" style="width:52px;height:52px;border-radius:50%;display:none;" />
+                <input id="catModalImage" placeholder="/uploads/... or photo-... id" style="flex:1;min-width:180px;" />
+                <label class="btn btn-gold btn-sm" style="margin:0;white-space:nowrap;">Upload Photo<input type="file" id="catModalFile" accept="image/*" hidden /></label>
+                <button type="button" class="btn btn-sm" id="catModalClearImg" title="Clear photo">✕</button>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+              <button type="button" class="btn" data-close-modal="categoryModal">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Category</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <!-- Order Invoice / Packing Slip Modal -->
       <div class="modal-backdrop" id="adminOrderDetailsModal">
         <div class="modal">
@@ -742,7 +788,7 @@
     else if (viewId === 'view-orders') renderOrders();
     else if (viewId === 'view-customers') renderCustomers();
     else if (viewId === 'view-collections') renderCollections();
-    else if (viewId === 'view-categories') { activeSectionKey = 'categories'; sectionDraft = null; renderSections(false); }
+    else if (viewId === 'view-categories') renderCategories();
     else if (viewId === 'view-discounts') renderDiscounts();
     else if (viewId === 'view-videos') renderVideos();
     else if (viewId === 'view-bio') { activeSectionKey = 'bio_links'; sectionDraft = null; renderSections(false); }
@@ -1056,6 +1102,56 @@
     });
   }
 
+  function populateSubcategoryDropdown(catSlug, selectedSub = '') {
+    const sel = document.getElementById('modalProdSub');
+    const customInp = document.getElementById('modalProdSubCustom');
+    if (!sel || !customInp) return;
+    const tree = (window.SUBCATEGORIES && window.SUBCATEGORIES[catSlug]) || [];
+    const cur = String(selectedSub || '').trim();
+    if (!tree.length) {
+      sel.style.display = 'none';
+      sel.innerHTML = '';
+      customInp.style.display = 'block';
+      customInp.style.marginTop = '0';
+      customInp.placeholder = 'Custom / Other subcategory (optional)';
+      customInp.value = cur;
+      return;
+    }
+    const flatValues = new Set();
+    let html = `<option value="">— Select subcategory —</option>`;
+    for (const node of tree) {
+      if (Array.isArray(node.children) && node.children.length) {
+        flatValues.add(node.name);
+        node.children.forEach(ch => flatValues.add(ch));
+        html += `<optgroup label="${esc(node.name)}">` +
+          `<option value="${esc(node.name)}">${esc(node.name)} (All)</option>` +
+          node.children.map(ch => `<option value="${esc(ch)}">${esc(ch)}</option>`).join('') +
+          `</optgroup>`;
+      } else {
+        flatValues.add(node.name);
+        html += `<option value="${esc(node.name)}">${esc(node.name)}</option>`;
+      }
+    }
+    html += `<option value="__custom__">+ Custom / Other…</option>`;
+    sel.innerHTML = html;
+    sel.style.display = 'block';
+    customInp.style.marginTop = '6px';
+    customInp.placeholder = 'Type custom subcategory…';
+    if (!cur) {
+      sel.value = '';
+      customInp.style.display = 'none';
+      customInp.value = '';
+    } else if (flatValues.has(cur)) {
+      sel.value = cur;
+      customInp.style.display = 'none';
+      customInp.value = '';
+    } else {
+      sel.value = '__custom__';
+      customInp.style.display = 'block';
+      customInp.value = cur;
+    }
+  }
+
   function openProductModal(prod) {
     populateCategoryDropdowns();
     const isEdit = !!prod;
@@ -1068,6 +1164,7 @@
     if (dPctEl) dPctEl.value = prod?.mrp > prod?.price && prod.mrp > 0 ? Math.round((1 - prod.price / prod.mrp) * 100) : 0;
     const typeVal = prod?.type || prod?.cat || STANDARD_CATS[0].slug;
     document.getElementById('modalProdType').value = typeVal;
+    populateSubcategoryDropdown(typeVal, prod?.sub || '');
     document.getElementById('modalProdSku').value = isEdit ? (prod.sku || generateUniqueSku(typeVal)) : generateUniqueSku(typeVal);
     document.getElementById('modalProdBadge').value = prod?.badge || '';
     document.getElementById('modalProdStock').value = (prod ? prod.stock > 0 : true) ? 'true' : 'false';
@@ -1086,8 +1183,10 @@
     document.getElementById('modalProdCare').value = prod?.care || '';
     document.getElementById('modalProdAuth').value = prod?.authenticity || '';
 
-    document.getElementById('modalProdType').onchange = () => {
-      if (!isEdit) document.getElementById('modalProdSku').value = generateUniqueSku(document.getElementById('modalProdType').value);
+    document.getElementById('modalProdType').onchange = e => {
+      const catVal = e.target.value;
+      populateSubcategoryDropdown(catVal, '');
+      if (!isEdit) document.getElementById('modalProdSku').value = generateUniqueSku(catVal);
     };
     document.getElementById('productModal').classList.add('open');
   }
@@ -1640,6 +1739,117 @@
     document.getElementById('collectionModal').classList.add('open');
   }
 
+  /* ---------- View 5b: Dedicated Categories Manager (Photo, Name & Edit Modal) ---------- */
+  let catItemsCache = [];
+  let catEnabledCache = true;
+  const defaultCatItems = () => (window.CATEGORIES || []).map(c => ({ id: c.id, name: c.name, line: c.line || '', img: c.img || '', link: c.link || `#/shop?cat=${c.id}` }));
+
+  function openCategoryModal(idx) {
+    const isNew = idx === null || idx === undefined || idx < 0;
+    const item = isNew ? { id: '', name: '', line: '', img: '', link: '' } : (catItemsCache[idx] || {});
+    document.getElementById('catModalTitle').textContent = isNew ? 'Add Category' : `Edit Category — ${item.name || item.id || ''}`;
+    document.getElementById('catModalIdx').value = isNew ? '' : String(idx);
+    document.getElementById('catModalName').value = item.name || '';
+    document.getElementById('catModalId').value = item.id || '';
+    document.getElementById('catModalLine').value = item.line || '';
+    document.getElementById('catModalLink').value = item.link || (item.id ? `#/shop?cat=${item.id}` : '');
+    const imgVal = item.img || '';
+    document.getElementById('catModalImage').value = imgVal;
+    const prev = document.getElementById('catThumbPreview');
+    prev.src = imgVal ? resolveImg(imgVal) : '';
+    prev.style.display = imgVal ? 'block' : 'none';
+    document.getElementById('categoryModal').classList.add('open');
+  }
+
+  async function saveCatItems(items, msg = 'Categories saved') {
+    await api('/sections/categories', { method: 'PUT', body: { enabled: catEnabledCache, items } });
+    catItemsCache = items;
+    toast(msg);
+  }
+
+  async function renderCategories() {
+    const vc = document.getElementById('viewContainer');
+    vc.innerHTML = '<div class="panel">Loading categories…</div>';
+    try {
+      const res = await api('/sections/categories');
+      catEnabledCache = res.data?.enabled !== false;
+      const saved = Array.isArray(res.data?.items) ? res.data.items : [];
+      catItemsCache = saved.length ? structuredClone(saved) : defaultCatItems();
+      const isCustom = saved.length > 0;
+      vc.innerHTML = `
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Categories (${catItemsCache.length}) ${isCustom ? '<span class="pill ok" style="margin-left:6px;vertical-align:middle;">Custom</span>' : '<span class="pill" style="margin-left:6px;vertical-align:middle;">Default</span>'}</h2>
+              <span class="sec-hint">Edit any category's name, photo, caption, link, or order. Updates the homepage circles, shop filters, and menu.</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-danger btn-sm" id="resetCatsBtn">Reset to Default</button>
+              <button type="button" class="btn btn-primary" id="addCatBtn">+ Add Category</button>
+            </div>
+          </div>
+          <div class="col-grid" id="categoriesGrid">
+            ${catItemsCache.length ? catItemsCache.map((c, i) => `
+              <div class="col-card">
+                <div class="col-cover" style="height:140px;display:grid;place-items:center;background:var(--cream-2);">
+                  ${c.img ? `<img src="${esc(resolveImg(c.img))}" alt="${esc(c.name || '')}" style="width:104px;height:104px;border-radius:50%;object-fit:cover;border:3px solid var(--gold-soft);box-shadow:0 6px 16px rgba(0,0,0,.12);" />` : '<span class="sec-hint">No photo</span>'}
+                </div>
+                <div class="col-body">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong>${esc(c.name || c.id || 'Untitled')}</strong>
+                    <span class="pill">${esc(c.id || '')}</span>
+                  </div>
+                  ${c.line ? `<div style="font-size:12.5px;color:var(--muted);">${esc(c.line)}</div>` : ''}
+                  <div style="font-size:11.5px;color:var(--muted);word-break:break-all;">${esc(c.link || `#/shop?cat=${c.id}`)}</div>
+                  <div style="display:flex;gap:6px;margin-top:auto;padding-top:8px;">
+                    <button type="button" class="btn btn-sm" data-move-cat="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="Move left / up">↑</button>
+                    <button type="button" class="btn btn-sm" data-move-cat="${i}" data-dir="1" ${i === catItemsCache.length - 1 ? 'disabled' : ''} title="Move right / down">↓</button>
+                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-edit-cat="${i}">Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-cat="${i}">Delete</button>
+                  </div>
+                </div>
+              </div>`).join('') : '<div class="sec-empty">No categories yet. Click "+ Add Category" or "Reset to Default".</div>'}
+          </div>
+        </div>`;
+
+      document.getElementById('addCatBtn').onclick = () => openCategoryModal(null);
+      document.getElementById('resetCatsBtn').onclick = async () => {
+        if (!confirm('Reset all categories back to defaults?')) return;
+        try {
+          await api('/sections/categories', { method: 'DELETE' });
+          toast('Categories reset to default');
+          renderCategories();
+        } catch (e) { toast(e.message); }
+      };
+      vc.querySelectorAll('[data-edit-cat]').forEach(b => {
+        b.onclick = () => openCategoryModal(Number(b.dataset.editCat));
+      });
+      vc.querySelectorAll('[data-move-cat]').forEach(b => {
+        b.onclick = async () => {
+          const i = Number(b.dataset.moveCat);
+          const target = i + Number(b.dataset.dir);
+          if (target < 0 || target >= catItemsCache.length) return;
+          const next = structuredClone(catItemsCache);
+          [next[i], next[target]] = [next[target], next[i]];
+          try { await saveCatItems(next, 'Category order updated'); renderCategories(); }
+          catch (e) { toast(e.message); }
+        };
+      });
+      vc.querySelectorAll('[data-del-cat]').forEach(b => {
+        b.onclick = async () => {
+          const i = Number(b.dataset.delCat);
+          const name = catItemsCache[i]?.name || 'this category';
+          if (!confirm(`Delete "${name}"?`)) return;
+          const next = catItemsCache.filter((_, idx) => idx !== i);
+          try { await saveCatItems(next, 'Category deleted'); renderCategories(); }
+          catch (e) { toast(e.message); }
+        };
+      });
+    } catch (e) {
+      vc.innerHTML = `<div class="panel">Error: ${esc(e.message)}</div>`;
+    }
+  }
+
   /* ---------- View 6: Front Page Section Editing CMS ---------- */
   async function renderSections(keepDraft = false) {
     const vc = document.getElementById('viewContainer');
@@ -1651,9 +1861,12 @@
       if (!keepDraft || !sectionDraft || sectionDraft._key !== activeSectionKey) {
         sectionDraft = structuredClone(allSections[activeSectionKey] || { enabled: true });
         sectionDraft._key = activeSectionKey;
-        // Auto-load current categories so photo & name are immediately editable without extra clicks
+        // Auto-load current categories & wedding cards so photos & names are immediately editable without extra clicks
         if (activeSectionKey === 'categories' && (!Array.isArray(sectionDraft.items) || !sectionDraft.items.length)) {
           sectionDraft.items = (window.CATEGORIES || []).map(c => ({ id: c.id, name: c.name, line: c.line || '', img: c.img || '', link: `#/shop?cat=${c.id}` }));
+        }
+        if (activeSectionKey === 'wedding' && (!Array.isArray(sectionDraft.items) || !sectionDraft.items.length)) {
+          sectionDraft.items = (window.WEDDING || []).map(w => ({ id: w.id, name: w.name, line: w.line || '', cta: 'Shop now', img: w.img || '', link: `#/shop?for=${w.id}` }));
         }
       }
       vc.innerHTML = `
@@ -1684,7 +1897,7 @@
   }
 
   function renderFieldControl(f, value, attrs) {
-    const label = esc(FIELD_LABELS[f.k] || f.k);
+    const label = esc(f.label || FIELD_LABELS[f.k] || f.k);
     if (f.type === 'textarea') {
       return `<div class="field" style="grid-column:1 / -1;"><label>${label}</label><textarea rows="2" ${attrs}>${esc(value ?? '')}</textarea></div>`;
     }
@@ -1708,6 +1921,22 @@
           <input type="text" ${attrs} value="${esc(src)}" placeholder="/uploads/... or photo-... id" />
           <label class="btn btn-sm" style="margin:0;white-space:nowrap;">Upload<input type="file" class="sec-img-upload" accept="image/*" hidden /></label>
           ${src ? `<button type="button" class="btn btn-sm sec-img-clear" title="Clear image">✕</button>` : ''}
+        </div>
+      </div>`;
+    }
+    if (f.type === 'video') {
+      const src = String(value ?? '');
+      const fallback = typeof f.defaultSrc === 'function' ? f.defaultSrc() : (f.defaultSrc || '');
+      const preview = src || fallback;
+      return `<div class="field" style="grid-column:1 / -1;">
+        <label>${label}${!src && fallback ? ' <span class="sec-hint" style="font-weight:400;">(Leave empty to keep default video)</span>' : ''}</label>
+        <div class="sec-video-row" style="display:grid;gap:10px;">
+          ${preview ? `<div style="background:#1c1d18;border-radius:8px;overflow:hidden;border:1px solid var(--border);max-width:360px;aspect-ratio:16/10;display:grid;place-items:center;"><video src="${esc(preview)}" muted loop playsinline controls preload="metadata" style="width:100%;height:100%;object-fit:cover;"></video></div>` : ''}
+          <div class="sec-img-row">
+            <input type="text" ${attrs} value="${esc(src)}" placeholder="/uploads/videos/... or https://...mp4" />
+            <label class="btn btn-gold btn-sm" style="margin:0;white-space:nowrap;">Upload Video<input type="file" class="sec-video-upload" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden /></label>
+            ${src ? `<button type="button" class="btn btn-sm sec-video-clear" title="Reset to default video">✕</button>` : ''}
+          </div>
         </div>
       </div>`;
     }
@@ -1846,6 +2075,36 @@
       if (picker && txt) {
         picker.oninput = () => { txt.value = picker.value; };
         txt.oninput = () => { if (/^#[0-9a-f]{6}$/i.test(txt.value)) picker.value = txt.value; };
+      }
+    });
+
+    // Wire video upload & clear buttons
+    body.querySelectorAll('.sec-video-row').forEach(row => {
+      const inp = row.querySelector('input[type="text"]');
+      const fileInp = row.querySelector('.sec-video-upload');
+      const clearBtn = row.querySelector('.sec-video-clear');
+      if (fileInp && inp) {
+        fileInp.onchange = async e => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            const url = await uploadVideoFile(f);
+            syncDraftFromDom(body, meta);
+            inp.value = url;
+            syncDraftFromDom(body, meta);
+            drawSectionEditor();
+          } catch (err) {
+            toast(err.message || 'Video upload failed');
+          }
+        };
+      }
+      if (clearBtn && inp) {
+        clearBtn.onclick = () => {
+          syncDraftFromDom(body, meta);
+          inp.value = '';
+          syncDraftFromDom(body, meta);
+          drawSectionEditor();
+        };
       }
     });
 
@@ -2039,6 +2298,12 @@
         allSections[activeSectionKey] = res.data || { enabled: true };
         sectionDraft = structuredClone(allSections[activeSectionKey]);
         sectionDraft._key = activeSectionKey;
+        if (activeSectionKey === 'categories' && (!Array.isArray(sectionDraft.items) || !sectionDraft.items.length)) {
+          sectionDraft.items = (window.CATEGORIES || []).map(c => ({ id: c.id, name: c.name, line: c.line || '', img: c.img || '', link: `#/shop?cat=${c.id}` }));
+        }
+        if (activeSectionKey === 'wedding' && (!Array.isArray(sectionDraft.items) || !sectionDraft.items.length)) {
+          sectionDraft.items = (window.WEDDING || []).map(w => ({ id: w.id, name: w.name, line: w.line || '', cta: 'Shop now', img: w.img || '', link: `#/shop?for=${w.id}` }));
+        }
         drawSectionEditor();
         toast(`${meta.label} reset to default`);
       } catch (err) {
@@ -2577,6 +2842,16 @@
     mrpEl.oninput = syncDiscFromPrices;
     discEl.oninput = syncPriceFromDisc;
 
+    document.getElementById('modalProdSub').onchange = e => {
+      const customInp = document.getElementById('modalProdSubCustom');
+      if (e.target.value === '__custom__') {
+        customInp.style.display = 'block';
+        customInp.focus();
+      } else {
+        customInp.style.display = 'none';
+        customInp.value = '';
+      }
+    };
     document.getElementById('regenSkuBtn').onclick = () => {
       document.getElementById('modalProdSku').value = generateUniqueSku(document.getElementById('modalProdType').value);
       toast('Generated unique SKU');
@@ -2614,11 +2889,17 @@
     document.getElementById('productForm').onsubmit = async e => {
       e.preventDefault();
       const id = document.getElementById('modalProdId').value;
+      const subSel = document.getElementById('modalProdSub');
+      const subCustom = document.getElementById('modalProdSubCustom');
+      const chosenSub = (subSel.style.display === 'none' || subSel.value === '__custom__')
+        ? subCustom.value.trim()
+        : subSel.value.trim();
       const payload = {
         name: document.getElementById('modalProdName').value.trim(),
         price: Number(document.getElementById('modalProdPrice').value),
         mrp: Number(document.getElementById('modalProdMrp').value || document.getElementById('modalProdPrice').value),
         type: document.getElementById('modalProdType').value,
+        sub: chosenSub,
         sku: document.getElementById('modalProdSku').value.trim(),
         badge: document.getElementById('modalProdBadge').value.trim(),
         inStock: document.getElementById('modalProdStock').value === 'true',
@@ -2674,6 +2955,60 @@
       document.getElementById('collectionModal').classList.remove('open');
       toast(id ? 'Collection updated' : 'Collection created');
       renderCollections();
+    };
+
+    document.getElementById('catModalName').oninput = e => {
+      const idx = document.getElementById('catModalIdx').value;
+      if (idx === '') {
+        const slug = e.target.value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        document.getElementById('catModalId').value = slug;
+        document.getElementById('catModalLink').value = slug ? `#/shop?cat=${slug}` : '';
+      }
+    };
+    document.getElementById('catModalImage').oninput = e => {
+      const val = e.target.value.trim();
+      const prev = document.getElementById('catThumbPreview');
+      prev.src = val ? resolveImg(val) : '';
+      prev.style.display = val ? 'block' : 'none';
+    };
+    document.getElementById('catModalFile').onchange = async e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const url = await uploadImageFile(f);
+        document.getElementById('catModalImage').value = url;
+        const prev = document.getElementById('catThumbPreview');
+        prev.src = url;
+        prev.style.display = 'block';
+      } catch (err) { toast(err.message || 'Upload failed'); }
+    };
+    document.getElementById('catModalClearImg').onclick = () => {
+      document.getElementById('catModalImage').value = '';
+      const prev = document.getElementById('catThumbPreview');
+      prev.src = '';
+      prev.style.display = 'none';
+    };
+    document.getElementById('categoryForm').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const idxRaw = document.getElementById('catModalIdx').value;
+        const id = document.getElementById('catModalId').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const name = document.getElementById('catModalName').value.trim();
+        if (!name || !id) { toast('Category name and ID are required.'); return; }
+        const entry = {
+          id,
+          name,
+          line: document.getElementById('catModalLine').value.trim(),
+          link: document.getElementById('catModalLink').value.trim() || `#/shop?cat=${id}`,
+          img: document.getElementById('catModalImage').value.trim(),
+        };
+        const next = structuredClone(catItemsCache);
+        if (idxRaw === '') next.push(entry);
+        else next[Number(idxRaw)] = entry;
+        await saveCatItems(next, idxRaw === '' ? 'Category added' : 'Category updated');
+        document.getElementById('categoryModal').classList.remove('open');
+        renderCategories();
+      } catch (err) { toast(`Could not save: ${err.message}`); }
     };
   }
 

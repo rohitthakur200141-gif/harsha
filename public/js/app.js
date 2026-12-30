@@ -1127,7 +1127,8 @@ function bindBuilder() {
       addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildUnitPrice(), qty: build.qty || 1 });
       build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: packs[0]?.id || 'keepsake', ribbon: builderCfg().ribbons[0]?.[0] || 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
       bsOpen = false;
-      rerenderBuild(); toast('Added to cart', null, null, 1000);
+      toast('Added to cart', null, null, 1000);
+      location.hash = '#/checkout';
     }
   });
   root.addEventListener('input', e => {

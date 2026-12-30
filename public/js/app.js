@@ -127,15 +127,16 @@ const waLink = text => `https://wa.me/${S.whatsapp || ''}?text=${encodeURICompon
 function hydrateWa(root = document) { $$('[data-wa]', root).forEach(a => { a.href = waLink(a.dataset.wa); }); }
 
 /* ---------- pricing ---------- */
-function lines() {
-  return state.cart.map(l => {
+function lines(cartOverride = null) {
+  const src = Array.isArray(cartOverride) ? cartOverride : state.cart;
+  return src.map(l => {
     if (l.type === 'box') return { ...l, title: 'Your custom gift box', unit: l.price, img: 'photo-1592903297149-37fb25202dfa', addon: false };
     const p = byId(l.id); if (!p) return null;
     return { ...l, p, title: p.name, unit: p.price, img: p.img, addon: !!p.addon };
   }).filter(Boolean);
 }
-function totals() {
-  const ls = lines();
+function totals(cartOverride = null) {
+  const ls = lines(cartOverride);
   const subtotal = ls.reduce((a, l) => a + l.unit * l.qty, 0);
   const mrpTotal = ls.reduce((a, l) => a + (l.p ? l.p.mrp : l.unit) * l.qty, 0);
   const giftCount = ls.filter(l => !l.addon).reduce((a, l) => a + l.qty, 0);
@@ -172,10 +173,18 @@ function addToCart(id, qty = 1, opts = {}, openDrawer = false) {
   else toast('Added to cart', null, null, 1000);
   return true;
 }
-function addBox(box) {
+function addBox(box, existingKey = null) {
   const qty = Math.max(1, Math.min(20, parseInt(box.qty, 10) || 1));
-  state.cart.push({ key: 'box-' + Date.now(), type: 'box', ...box, qty });
+  const idx = existingKey ? state.cart.findIndex(x => x.key === existingKey) : -1;
+  if (idx > -1) {
+    state.cart[idx] = { key: existingKey, type: 'box', ...box, qty };
+    save(); refreshCart();
+    return existingKey;
+  }
+  const key = 'box-' + Date.now();
+  state.cart.push({ key, type: 'box', ...box, qty });
   save(); refreshCart();
+  return key;
 }
 function setQty(key, delta) {
   const l = state.cart.find(x => x.key === key); if (!l) return;
@@ -189,7 +198,64 @@ function setQty(key, delta) {
   l.qty += delta; if (l.qty < 1) state.cart = state.cart.filter(x => x !== l);
   save(); refreshCart();
 }
-function removeLine(key) { state.cart = state.cart.filter(x => x.key !== key); save(); refreshCart(); }
+function removeLine(key) {
+  state.cart = state.cart.filter(x => x.key !== key);
+  if (key === editingBoxKey) editingBoxKey = null;
+  save(); refreshCart();
+}
+function recalcBoxPrice(l) {
+  const { packs } = builderCfg();
+  const pack = packs.find(p => p.id === l.pack);
+  l.price = (l.items || []).map(byId).filter(Boolean).reduce((a, p) => a + p.price, 0) + (pack?.price || 0);
+}
+function groupedBoxItems(l) {
+  const map = new Map();
+  for (const id of (l.items || [])) {
+    const p = byId(id); if (!p) continue;
+    const prev = map.get(id);
+    if (prev) prev.qty++; else map.set(id, { p, qty: 1 });
+  }
+  return [...map.values()];
+}
+function setBoxItemQty(boxKey, prodId, delta) {
+  const l = state.cart.find(x => x.key === boxKey && x.type === 'box'); if (!l) return;
+  const { maxItems } = builderCfg();
+  if (delta > 0) {
+    if ((l.items || []).length >= maxItems) { toast(`Up to ${maxItems} items fit in one box.`); return; }
+    const p = byId(prodId);
+    if (API && p && p.stock !== undefined) {
+      let inBag = 0;
+      for (const line of state.cart) {
+        if (line.type === 'box') inBag += (line.items || []).filter(id => id === prodId).length * (line.qty || 1);
+        else if (line.id === prodId) inBag += line.qty || 0;
+      }
+      if (inBag + (l.qty || 1) > p.stock) { toast(`Only ${p.stock} of ${p.name} left`); return; }
+    }
+    l.items = [...(l.items || []), prodId];
+  } else {
+    const idx = (l.items || []).lastIndexOf(prodId);
+    if (idx === -1) return;
+    l.items = l.items.filter((_, i) => i !== idx);
+  }
+  if (!l.items.length) {
+    state.cart = state.cart.filter(x => x !== l);
+    if (boxKey === editingBoxKey) editingBoxKey = null;
+  } else {
+    recalcBoxPrice(l);
+  }
+  save(); refreshCart();
+}
+function removeBoxItem(boxKey, prodId) {
+  const l = state.cart.find(x => x.key === boxKey && x.type === 'box'); if (!l) return;
+  l.items = (l.items || []).filter(id => id !== prodId);
+  if (!l.items.length) {
+    state.cart = state.cart.filter(x => x !== l);
+    if (boxKey === editingBoxKey) editingBoxKey = null;
+  } else {
+    recalcBoxPrice(l);
+  }
+  save(); refreshCart();
+}
 function toggleWish(id) {
   const i = state.wish.indexOf(id);
   if (i > -1) state.wish.splice(i, 1); else state.wish.push(id);
@@ -313,7 +379,7 @@ function afterRender(path, q) {
   lastPath = path;
   if (path === '/') { startCountdown(); startRevolve(); }
   if (path === '/build') bindBuilder();
-  if (path === '/checkout') bindCheckout();
+  if (path === '/checkout') bindCheckout(q.get('box') || '');
   if (path === '/account') { mountGoogleButton(); fillMyOrders(); }
   if (path === '/order') fillLiveOrder();
   if (path === '/reset') checkResetLink(q);
@@ -932,6 +998,7 @@ function builderCfg() {
 }
 let build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: 'keepsake', ribbon: 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
 let bsOpen = false;
+let editingBoxKey = null;
 function ensureBuildDefaults() {
   const { packs, ribbons } = builderCfg();
   if (!packs.some(p => p.id === build.pack)) build.pack = packs[0]?.id || 'keepsake';
@@ -1045,7 +1112,7 @@ function builderStep() {
       <h2>Your box, <em>all ready.</em></h2>
       <div class="build-quick-links"><button type="button" class="text-link" data-bstep="2">Edit items</button> · <button type="button" class="text-link" data-bstep="3">Edit box &amp; note</button></div>
     </div>
-    <div class="review-box" style="--rb:${esc(rib?.[2] || '#6e7a4c')}"><div class="rb-lid"></div><div class="rb-items">${items.map(p => media(p)).join('')}</div></div>
+    <div class="review-box" style="--rb:${esc(rib?.[2] || '#6e7a4c')}"><div class="rb-lid"></div><div class="rb-items"><span class="rb-gift-cover" title="${esc(pack?.name || 'Gift box')}">${pack?.img ? cmsMedia(pack.img, 420) : '<span data-photo="arrives" data-w="420"></span>'}</span></div></div>
     <ul class="review-list">${items.map(p => `<li><span>${esc(p.name)}</span><b>${fmt(p.price)}</b></li>`).join('')}<li><span>${esc(pack?.name || '')} · ${esc(rib?.[1] || '')} ribbon</span><b>${pack?.price ? fmt(pack.price) : 'Included'}</b></li>${build.note ? `<li class="note-li">“${esc(build.note)}”${build.from ? ` — ${esc(build.from)}` : ''}</li>` : ''}</ul>
     <div class="review-qty-row">
       <span>Quantity</span>
@@ -1124,11 +1191,12 @@ function bindBuilder() {
     }
     if (e.target.closest('[data-addbox]')) {
       const items = build.items.slice(), { packs } = builderCfg();
-      addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildUnitPrice(), qty: build.qty || 1 });
+      const boxKey = addBox({ items, pack: build.pack, ribbon: build.ribbon, note: build.note, from: build.from, for: build.for, occ: build.occ, price: buildUnitPrice(), qty: build.qty || 1 }, editingBoxKey);
+      editingBoxKey = null;
       build = { step: 1, for: '', label: '', occ: '', budget: '', items: [], pack: packs[0]?.id || 'keepsake', ribbon: builderCfg().ribbons[0]?.[0] || 'olive', note: '', from: '', qty: 1, cat: 'all', q: '', showAll: false };
       bsOpen = false;
       toast('Added to cart', null, null, 1000);
-      location.hash = '#/checkout';
+      location.hash = `#/checkout?box=${encodeURIComponent(boxKey)}`;
     }
   });
   root.addEventListener('input', e => {
@@ -1145,16 +1213,7 @@ function bindBuilder() {
 const trashSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>';
 const giftSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="1"/><path d="M2 6h20v3H2zM12 6v15M12 6C10 2.5 6 3.5 7.5 6M12 6c2-3.5 6-2.5 4.5 0"/></svg>';
 const sparkleSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.1 6.2L20 11.3l-5.9 2.1L12 20l-2.1-6.6L4 11.3l5.9-2.1Z"/></svg>';
-function renderCartDrawer() {
-  const el = $('[data-render="cart-drawer"]'); if (!el) return;
-  const foot = $('[data-render="cart-footer"]');
-  const t = totals();
-  if (!t.ls.length) {
-    el.innerHTML = `<div class="cart-empty bp-cart-empty"><h3>Your cart is empty</h3><p>Add something lovely to get started.</p><a class="bp-checkout-btn" href="#/shop" data-close>Continue shopping</a><a class="bp-empty-link" href="#/build" data-close>Create a custom gift box</a></div>`;
-    if (foot) { foot.hidden = true; foot.innerHTML = ''; }
-    return;
-  }
-  const afterDisc = t.subtotal - t.discount;
+function rewardsCardHtml(t) {
   const shipGoal = S.freeShippingAt ?? 1000;
   const giftGoal = S.freeGiftAt || 1499;
   const topTier = Array.isArray(S.tiers) && S.tiers.length ? [...S.tiers].sort((a, b) => b.qty - a.qty)[0] : null;
@@ -1171,17 +1230,13 @@ function renderCartDrawer() {
   else if (!giftDone) rewardMsg = `Congratulations! You qualify for <b>FREE delivery</b>. Add <b>${fmt(giftLeft)}</b> more for a free <b>Surprise Gift</b>!`;
   else if (topTier && !tierDone) rewardMsg = `Congratulations! You qualify for <b>FREE delivery</b>. Add <b>${tierLeft}</b> more gift${tierLeft > 1 ? 's' : ''} for <b>${topTier.off}% off</b>!`;
 
-  // Progress bar aligned smoothly across 3 evenly spaced milestones (16.67%, 50%, 83.33%, 100%)
   let fillPct = 0;
   if (!shipDone) fillPct = Math.min(1, t.subtotal / shipGoal) * 16.67;
   else if (!giftDone) fillPct = 16.67 + Math.min(1, Math.max(0, (t.subtotal - shipGoal) / Math.max(1, giftGoal - shipGoal))) * 33.33;
   else if (topTier && !tierDone) fillPct = 50 + Math.min(1, t.giftCount / topTier.qty) * 33.33;
   else fillPct = 100;
 
-  const addons = P.filter(p => p.addon && !state.cart.some(l => l.id === p.id));
-  const mrpSaved = Math.max(0, t.mrpTotal - t.subtotal + t.discount);
-
-  el.innerHTML = `
+  return `
     <div class="bp-rewards">
       <p class="bp-rewards__title">A little more, a little lovelier ♡</p>
       <p class="bp-rewards__msg">${rewardMsg}</p>
@@ -1203,7 +1258,24 @@ function renderCartDrawer() {
           <small>${topTier.off}% Off<br>Auto-applied</small>
         </div>` : ''}
       </div>
-    </div>
+    </div>`;
+}
+function renderCartDrawer() {
+  const el = $('[data-render="cart-drawer"]'); if (!el) return;
+  const foot = $('[data-render="cart-footer"]');
+  const t = totals();
+  if (!t.ls.length) {
+    el.innerHTML = `<div class="cart-empty bp-cart-empty"><h3>Your cart is empty</h3><p>Add something lovely to get started.</p><a class="bp-checkout-btn" href="#/shop" data-close>Continue shopping</a><a class="bp-empty-link" href="#/build" data-close>Create a custom gift box</a></div>`;
+    if (foot) { foot.hidden = true; foot.innerHTML = ''; }
+    return;
+  }
+  const afterDisc = t.subtotal - t.discount;
+  const giftProd = byId(S.freeGiftId);
+  const addons = P.filter(p => p.addon && !state.cart.some(l => l.id === p.id));
+  const mrpSaved = Math.max(0, t.mrpTotal - t.subtotal + t.discount);
+
+  el.innerHTML = `
+    ${rewardsCardHtml(t)}
 
     <div class="bp-cart-cols"><span>PRODUCT</span><span>TOTAL</span></div>
     <ul class="bp-cart-lines">${t.ls.map(l => `<li>
@@ -1252,11 +1324,19 @@ function renderCartDrawer() {
 }
 
 /* =================== CHECKOUT =================== */
-function viewCheckout() {
-  const t = totals();
-  if (!t.ls.length) return `<section class="page-head"><p class="eyebrow">Checkout</p><h1>Your bag is <em>empty.</em></h1><p class="sec-sub">Find something lovely first.</p><a class="btn btn-sage" href="#/shop">Shop gifts</a></section>`;
+function viewCheckout(q = new URLSearchParams()) {
+  const boxKey = q?.get?.('box') || '';
+  const activeCart = boxKey ? state.cart.filter(x => x.key === boxKey) : state.cart;
+  const t = totals(activeCart);
+  if (!t.ls.length) return boxKey
+    ? `<section class="page-head slim co-head"><a class="icon-btn co-close" href="#/shop" aria-label="Continue shopping" title="Shop more products"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></a><p class="eyebrow">Gift box checkout</p><h1>Your box is <em>empty.</em></h1><p class="sec-sub">Add a few favourites to make it special.</p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;"><a class="btn btn-sage" href="#/build">Create a gift box</a><a class="btn-line" href="#/shop">Shop gifts</a></div></section>`
+    : `<section class="page-head"><p class="eyebrow">Checkout</p><h1>Your bag is <em>empty.</em></h1><p class="sec-sub">Find something lovely first.</p><a class="btn btn-sage" href="#/shop">Shop gifts</a></section>`;
   const f = state.form || {};
-  return `<section class="page-head slim"><nav class="crumbs"><a href="#/">Home</a><span>/</span><b>Checkout</b></nav><h1>Almost <em>there.</em></h1>${state.user ? `<p class="co-user">Signed in as <b>${esc(state.user.email)}</b></p>` : `<p class="co-user"><a class="text-link" href="#/account?next=checkout">Sign in for a faster checkout</a></p>`}</section>
+  const boxLines = t.ls.filter(l => l.type === 'box');
+  const regLines = t.ls.filter(l => l.type !== 'box');
+  const giftProd = byId(S.freeGiftId);
+  const mrpSaved = Math.max(0, t.mrpTotal - t.subtotal + t.discount);
+  return `<section class="page-head slim co-head"><a class="icon-btn co-close" href="#/shop" aria-label="Continue shopping" title="Shop more products"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></a><nav class="crumbs"><a href="#/">Home</a><span>/</span>${boxKey ? '<a href="#/build">Create your own</a><span>/</span>' : ''}<b>${boxKey ? 'Gift box checkout' : 'Checkout'}</b></nav><h1>${boxKey ? 'Your box, <em>almost there.</em>' : 'Almost <em>there.</em>'}</h1>${state.user ? `<p class="co-user">Signed in as <b>${esc(state.user.email)}</b></p>` : `<p class="co-user"><a class="text-link" href="#/account?next=checkout">Sign in for a faster checkout</a></p>`}</section>
   <section class="checkout">
     <form class="co-form" data-form="checkout" novalidate>
       <fieldset><legend><b>1</b> Your details</legend>
@@ -1289,9 +1369,47 @@ function viewCheckout() {
       <p class="fine center" data-co-hint>${(API && S.razorpayEnabled && (f.pay || 'razorpay') === 'razorpay') ? 'You’ll complete your payment securely in Razorpay. ' : 'Your order opens in WhatsApp with everything filled in. Send it, and we’ll confirm stock, delivery and payment. '}By placing it you agree to our <a href="#/terms">Terms</a>, <a href="#/returns">Returns</a> and <a href="#/privacy">Privacy</a> policies.</p>
     </form>
     <aside class="co-summary">
-      <p class="eyebrow-sm">Order summary</p>
-      <ul>${t.ls.map(l => `<li><span class="cl-img">${l.p ? media(l.p) : '<span data-photo="arrives" data-w="200"></span>'}<i>${l.qty}</i></span><span>${esc(l.title)}${(l.type === 'box' || l.p?.cat === 'hampers') ? '<small>Free gift card included</small>' : ''}${l.wrap ? '<small>Gift wrapped</small>' : ''}</span><b>${fmt(l.unit * l.qty)}</b></li>`).join('')}${t.freeGift ? `<li><span class="cl-img">${media(byId(S.freeGiftId))}</span><span>Satin Scrunchie & Bow Set<small>Free gift</small></span><b>FREE</b></li>` : ''}</ul>
-      <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">Apply</button></form>
+      <p class="eyebrow-sm">${boxKey ? 'Order summary · Custom gift box' : 'Order summary'}</p>
+      <ul class="co-items-list">${boxLines.map(l => {
+        const { packs, ribbons } = builderCfg();
+        const pack = packs.find(pk => pk.id === l.pack);
+        const rib = ribbons.find(r => r[0] === l.ribbon);
+        const boxItems = groupedBoxItems(l);
+        return `${boxItems.map(({ p, qty: iq }) => `<li>
+            <span class="cl-img">${media(p)}<i>${iq}</i></span>
+            <span class="co-li-info">
+              <span class="co-li-title">${esc(p.name)}</span>
+              <span class="co-li-actions">
+                <span class="bp-qty"><button type="button" data-box-qty="${l.key}" data-pid="${p.id}" data-d="-1" aria-label="Decrease ${esc(p.name)} quantity">−</button><span>${iq}</span><button type="button" data-box-qty="${l.key}" data-pid="${p.id}" data-d="1" aria-label="Increase ${esc(p.name)} quantity">+</button></span>
+                <button type="button" class="bp-trash" data-box-rem="${l.key}" data-pid="${p.id}" aria-label="Remove ${esc(p.name)}">${trashSvg}</button>
+              </span>
+            </span>
+            <b>${fmt(p.price * iq * l.qty)}</b>
+          </li>`).join('')}
+          <li class="co-pack-row">
+            <span class="cl-img">${pack?.img ? cmsMedia(pack.img, 200) : '<span data-photo="arrives" data-w="200"></span>'}<i>${l.qty}</i></span>
+            <span class="co-li-info">
+              <span class="co-li-title">${esc(pack?.name || 'Gift box')}${rib ? ` · ${esc(rib[1])} ribbon` : ''}</span>
+              <small>Free gift card included${l.note ? ` · “${esc(l.note)}”` : ''}</small>
+              <button type="button" class="text-link co-edit-link" data-edit-box="${l.key}">+ Add / edit items</button>
+            </span>
+            <b>${pack?.price ? fmt(pack.price * l.qty) : 'Included'}</b>
+          </li>`;
+      }).join('')}${regLines.map(l => `<li>
+          <span class="cl-img">${media(l.p)}<i>${l.qty}</i></span>
+          <span class="co-li-info">
+            <span class="co-li-title">${esc(l.title)}</span>
+            ${l.p?.cat === 'hampers' ? '<small>Free gift card included</small>' : ''}
+            ${l.wrap ? `<small>Gift wrap (+${fmt(S.giftWrapFee)})</small>` : ''}
+            ${l.note ? `<small>Note: “${esc(l.note)}”</small>` : ''}
+            <span class="co-li-actions">
+              <span class="bp-qty"><button type="button" data-qty="${l.key}" data-d="-1" aria-label="Decrease quantity">−</button><span>${l.qty}</span><button type="button" data-qty="${l.key}" data-d="1" aria-label="Increase quantity">+</button></span>
+              <button type="button" class="bp-trash" data-remove="${l.key}" aria-label="Remove ${esc(l.title)}">${trashSvg}</button>
+            </span>
+          </span>
+          <b>${fmt(l.unit * l.qty)}</b>
+        </li>`).join('')}${t.freeGift && giftProd ? `<li><span class="cl-img">${media(giftProd)}</span><span class="co-li-info"><span class="co-li-title">${esc(giftProd.name)}</span><small>Free gift</small></span><b>FREE</b></li>` : ''}</ul>
+      <form class="coupon" data-form="coupon"><input name="code" placeholder="Coupon code" value="${esc(state.coupon)}" aria-label="Coupon code"><button class="btn-line sm">${state.coupon ? 'Change' : 'Apply'}</button></form>
       ${t.couponMsg ? `<p class="fine warn">${t.couponMsg}</p>` : ''}
       <div class="sum">
         <p><span>Product subtotal</span><b>${fmt(t.subtotal)}</b></p>
@@ -1300,16 +1418,26 @@ function viewCheckout() {
         <p><span>Delivery charge</span><b>${t.shipping ? fmt(t.shipping) : 'FREE'}</b></p>
         <p class="sum-total"><span>Total</span><b>${fmt(t.total)}</b></p>
       </div>
+      ${mrpSaved > 0 ? `<p class="bp-save-pill co-save-pill">You save ${fmt(mrpSaved)} on this order ♡</p>` : ''}
       <p class="fine" style="margin:8px 0 0;">${t.subtotal >= (S.freeShippingAt ?? 1000) ? 'Congratulations! You qualify for FREE delivery.' : `Add ${fmt(Math.max(0, (S.freeShippingAt ?? 1000) - t.subtotal))} more to get FREE delivery.`}</p>
+      ${!t.freeGift && Number.isFinite(S.freeGiftAt) && S.freeGiftAt > 0 ? `<p class="fine" style="margin:4px 0 0;">Add ${fmt(Math.max(0, S.freeGiftAt - t.subtotal))} more for a FREE gift.</p>` : ''}
       <ul class="pdp-perks"><li>✧ Free handwritten note</li><li>✧ Packed by hand</li><li>✧ Order confirmed personally on WhatsApp</li></ul>
     </aside>
   </section>`;
 }
-function bindCheckout() {
+function finishCheckoutCart(onlyKey = '') {
+  state.cart = onlyKey ? state.cart.filter(x => x.key !== onlyKey) : [];
+  if (!onlyKey || onlyKey === editingBoxKey) editingBoxKey = null;
+  state.coupon = '';
+  synced = JSON.stringify([state.cart, state.wish, state.coupon]);
+  save(); updateCounts(); renderCartDrawer();
+}
+function bindCheckout(boxKey = '') {
   const form = $('[data-form="checkout"]'); if (!form) return;
+  const activeCart = () => boxKey ? state.cart.filter(x => x.key === boxKey) : state.cart;
   const keep = () => { state.form = Object.fromEntries(new FormData(form)); state.form.isGift = form.isGift.checked; save(); };
   const syncPayBtn = () => {
-    const btn = $('[data-co-submit]', form), hint = $('[data-co-hint]', form), t = totals();
+    const btn = $('[data-co-submit]', form), hint = $('[data-co-hint]', form), t = totals(activeCart());
     const isRzp = API && S.razorpayEnabled && (form.pay?.value === 'razorpay');
     if (btn && !btn.disabled) {
       btn.innerHTML = isRzp
@@ -1334,9 +1462,9 @@ function bindCheckout() {
     if (!/^[1-9]\d{5}$/.test(f.pin || '')) problems.push('a 6-digit pincode');
     if (problems.length) { err.hidden = false; err.textContent = 'Please add ' + problems.join(', ') + '.'; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     err.hidden = true;
-    if (API && S.razorpayEnabled && f.pay === 'razorpay') return placeRazorpayOrder(f, err, form);
-    if (API) return placeOrder(f, err, form);
-    const t = totals(), id = 'HBH-' + Date.now().toString(36).slice(-5).toUpperCase();
+    if (API && S.razorpayEnabled && f.pay === 'razorpay') return placeRazorpayOrder(f, err, form, boxKey);
+    if (API) return placeOrder(f, err, form, boxKey);
+    const t = totals(activeCart()), id = 'HBH-' + Date.now().toString(36).slice(-5).toUpperCase();
     const pay = { upi: 'UPI', card: 'Card / net banking link', cod: 'Cash on delivery' }[f.pay || 'upi'];
     const itemLines = t.ls.map(l => `• ${l.title} × ${l.qty} — ${fmt(l.unit * l.qty)}` +
       (l.type === 'box' ? `\n   (${l.items.map(i => byId(i)?.name).join(', ')}; ${builderCfg().packs.find(p => p.id === l.pack)?.name || l.pack}, ${l.ribbon} ribbon${l.note ? `; gift card note: "${l.note}"` : ''})` : '') +
@@ -1345,7 +1473,7 @@ function bindCheckout() {
     const msg = `Hi Harsha! I'd like to place an order ♡\n\nOrder ${id}\n${itemLines}${t.freeGift ? '\n• Free satin scrunchie set' : ''}\n\nSubtotal: ${fmt(t.subtotal)}${t.discount ? `\nDiscount (${t.discountLabel}): −${fmt(t.discount)}` : ''}${t.wrap ? `\nGift wrap: ${fmt(t.wrap)}` : ''}\nShipping: ${t.shipping ? fmt(t.shipping) : 'Free'}\nTotal: ${fmt(t.total)}\nPayment: ${pay}\n\nName: ${f.name}\nPhone: ${phone}${f.email ? `\nEmail: ${f.email}` : ''}${f.isGift ? `\nGift for: ${f.rname || '-'} ${f.rphone || ''}` : ''}\nAddress: ${f.address}, ${f.city}, ${f.state} ${f.pin}${f.date ? `\nDeliver by: ${f.date}` : ''}${f.extra ? `\nNotes: ${f.extra}` : ''}`;
     state.lastOrder = { id, total: t.total, msg, name: f.name.split(' ')[0], at: Date.now(), items: t.ls.reduce((n, l) => n + l.qty, 0) };
     state.orders = [state.lastOrder, ...(state.orders || [])].slice(0, 20);
-    state.cart = []; state.coupon = ''; save(); updateCounts();
+    finishCheckoutCart(boxKey);
     window.open(waLink(msg), '_blank', 'noopener');
     location.hash = '#/order';
   });
@@ -1361,7 +1489,7 @@ function loadRazorpayScript() {
     document.head.appendChild(s);
   });
 }
-async function placeRazorpayOrder(f, err, form) {
+async function placeRazorpayOrder(f, err, form, boxKey = '') {
   const btn = form.querySelector('[type="submit"]');
   const origHtml = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Opening Razorpay…'; }
@@ -1371,8 +1499,9 @@ async function placeRazorpayOrder(f, err, form) {
   };
   try { await loadRazorpayScript(); }
   catch (e) { return stop(e.message || 'Could not load Razorpay. Please try again.'); }
+  const cartToBuy = boxKey ? state.cart.filter(x => x.key === boxKey) : state.cart;
   let r;
-  try { r = await api('/payments/razorpay/order', { cart: state.cart, coupon: state.coupon, customer: f }); }
+  try { r = await api('/payments/razorpay/order', { cart: cartToBuy, coupon: state.coupon, customer: f }); }
   catch { return stop('We couldn’t reach the shop just now. Please check your connection and try again.'); }
   if (!r.ok) {
     if (r.status === 409) (r.data.stock || []).forEach(x => { const p = byId(x.id); if (p) p.stock = x.available; });
@@ -1407,7 +1536,7 @@ async function placeRazorpayOrder(f, err, form) {
       const verified = vr.data.order;
       state.lastOrder = { id: verified.id, token: verified.token || o.token, total: verified.total, msg: verified.message, name: f.name.split(' ')[0], at: verified.createdAt, items: verified.count, paid: true };
       state.orders = [state.lastOrder, ...(state.orders || []).filter(x => x.id !== verified.id)].slice(0, 20);
-      state.cart = []; state.coupon = ''; synced = JSON.stringify([state.cart, state.wish, state.coupon]); save(); updateCounts(); renderCartDrawer();
+      finishCheckoutCart(boxKey);
       verified.items.forEach(i => { const p = byId(i.productId); if (p && p.stock !== undefined && i.kind === 'product') p.stock -= i.qty; });
       location.hash = '#/order';
     },
@@ -1427,12 +1556,13 @@ async function placeRazorpayOrder(f, err, form) {
   });
   rz.open();
 }
-async function placeOrder(f, err, form) {
+async function placeOrder(f, err, form, boxKey = '') {
   const btn = form.querySelector('[type="submit"]'); if (btn) { btn.disabled = true; btn.dataset.label ??= btn.textContent; btn.textContent = 'Placing your order…'; }
   const win = window.open('about:blank', '_blank'); // opened now so pop-up blockers allow it
   const stop = msg => { if (win) win.close(); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label; } err.hidden = false; err.textContent = msg; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const cartToBuy = boxKey ? state.cart.filter(x => x.key === boxKey) : state.cart;
   let r;
-  try { r = await api('/orders', { cart: state.cart, coupon: state.coupon, payment: f.pay || 'upi', customer: f }); }
+  try { r = await api('/orders', { cart: cartToBuy, coupon: state.coupon, payment: f.pay || 'upi', customer: f }); }
   catch { return stop('We couldn’t reach the shop just now. Please check your connection and try again.'); }
   if (!r.ok) {
     if (r.status === 409) (r.data.stock || []).forEach(x => { const p = byId(x.id); if (p) p.stock = x.available; });
@@ -1441,7 +1571,7 @@ async function placeOrder(f, err, form) {
   const o = r.data.order;
   state.lastOrder = { id: o.id, token: o.token, total: o.total, msg: o.message, name: f.name.split(' ')[0], at: o.createdAt, items: o.count };
   state.orders = [state.lastOrder, ...(state.orders || []).filter(x => x.id !== o.id)].slice(0, 20);
-  state.cart = []; state.coupon = ''; synced = JSON.stringify([state.cart, state.wish, state.coupon]); save(); updateCounts(); renderCartDrawer();
+  finishCheckoutCart(boxKey);
   o.items.forEach(i => { const p = byId(i.productId); if (p && p.stock !== undefined && i.kind === 'product') p.stock -= i.qty; });
   if (win) { try { win.opener = null; win.location.href = waLink(o.message); } catch { window.open(waLink(o.message), '_blank', 'noopener'); } }
   else window.open(waLink(o.message), '_blank', 'noopener');
@@ -1869,6 +1999,18 @@ document.addEventListener('click', e => {
   const quick = t.closest('[data-quick]'); if (quick) { quickView(quick.dataset.quick); return; }
   const cp = t.closest('[data-copy]'); if (cp) { copy(cp.dataset.copy); return; }
   const applyNow = t.closest('[data-apply-now]'); if (applyNow) { applyCoupon(applyNow.dataset.applyNow); return; }
+  const bq = t.closest('[data-box-qty]'); if (bq) { setBoxItemQty(bq.dataset.boxQty, bq.dataset.pid, +bq.dataset.d); return; }
+  const br = t.closest('[data-box-rem]'); if (br) { removeBoxItem(br.dataset.boxRem, br.dataset.pid); return; }
+  const eb = t.closest('[data-edit-box]'); if (eb) {
+    const l = state.cart.find(x => x.key === eb.dataset.editBox && x.type === 'box');
+    if (l) {
+      const { packs, ribbons } = builderCfg();
+      editingBoxKey = l.key;
+      build = { step: 2, for: l.for || '', label: '', occ: l.occ || '', budget: '', items: [...(l.items || [])], pack: l.pack || packs[0]?.id || 'keepsake', ribbon: l.ribbon || ribbons[0]?.[0] || 'olive', note: l.note || '', from: l.from || '', qty: l.qty || 1, cat: 'all', q: '', showAll: false };
+      location.hash = '#/build';
+    }
+    return;
+  }
   const q = t.closest('[data-qty]'); if (q) { setQty(q.dataset.qty, +q.dataset.d); return; }
   const rm = t.closest('[data-remove]'); if (rm) { removeLine(rm.dataset.remove); return; }
   const sc = t.closest('[data-scroll]'); if (sc) { const el = document.getElementById(sc.dataset.scroll); el?.scrollBy({ left: +sc.dataset.dir * el.clientWidth * 0.8, behavior: 'smooth' }); return; }
